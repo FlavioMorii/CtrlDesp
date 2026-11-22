@@ -1,0 +1,35 @@
+import { createClient } from '@supabase/supabase-js'
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const chave = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+
+export const supabaseConfigurado = Boolean(url && chave)
+
+export const supabase = createClient(url || 'http://localhost', chave || 'sem-chave', {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+})
+
+/**
+ * Erro "de rede" (sem conexão, servidor fora, sessão expirada): o item deve continuar pendente.
+ * Erros do banco (RAISE EXCEPTION, violação de regra) têm código SQLSTATE de 5 caracteres.
+ */
+export function ehErroTransitorio(erro: { code?: string; message?: string } | null | undefined): boolean {
+  if (!erro) return false
+  const code = erro.code ?? ''
+  if (/^[0-9A-Z]{5}$/.test(code) && !code.startsWith('PGRST')) {
+    // 42501 = permissão negada (ex.: sessão inválida caindo como anon) → tentar de novo após login.
+    return code === '42501' || code.startsWith('08') || code.startsWith('57')
+  }
+  if (code === 'PGRST301' || code === 'PGRST302') return true // JWT expirado/ausente
+  if (code.startsWith('PGRST')) return false
+  return true // sem código: falha de fetch/rede
+}
+
+export function mensagemErro(erro: unknown): string {
+  if (!erro) return 'Erro desconhecido.'
+  if (typeof erro === 'string') return erro
+  const e = erro as { message?: string }
+  const msg = e.message ?? String(erro)
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'Sem conexão com o servidor.'
+  return msg
+}

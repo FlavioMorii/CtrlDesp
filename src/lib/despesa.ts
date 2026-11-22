@@ -1,0 +1,197 @@
+// Modelo do formulário de despesa e conversão para o payload de `salvar_despesa`.
+import { parseBRL, parsePercentual } from './dinheiro'
+import { analisarFatura, gerarParcelas, hojeISO, type AnaliseFatura, type CartaoConfig, type DataISO } from './parcelas'
+import { calcularRateio, ratearParcelas, type EntradaDivisao } from './rateio'
+import type { Conta, FormaPagamento, PayloadDespesa } from './tipos'
+
+export interface DivisaoForm {
+  responsavelId: string
+  modo: 'valor' | 'percentual'
+  texto: string
+}
+
+export interface EscolhaFatura {
+  /** null = usar a calculada. */
+  mesFatura: DataISO | null
+  /** True quando o usuário tocou numa opção. */
+  confirmada: boolean
+}
+
+export interface FormDespesa {
+  id: string
+  atualizadoEmEsperado: string | null
+  data: DataISO
+  valorTexto: string
+  formaId: string | null
+  contaId: string | null
+  grupoId: string | null
+  subgrupoId: string | null
+  qtdParcelas: number
+  loja: string
+  descricao: string
+  fatura: EscolhaFatura
+  responsavelPadraoId: string | null
+  divisoes: DivisaoForm[]
+}
+
+/** Cadastros de que as regras do formulário precisam. */
+export interface CtxFormas {
+  formas: FormaPagamento[]
+  contas: Conta[]
+}
+
+export function formVazio(id: string, formaId: string | null, contaId: string | null, responsavelPadraoId: string | null): FormDespesa {
+  return {
+    id,
+    atualizadoEmEsperado: null,
+    data: hojeISO(),
+    valorTexto: '',
+    formaId,
+    contaId,
+    grupoId: null,
+    subgrupoId: null,
+    qtdParcelas: 1,
+    loja: '',
+    descricao: '',
+    fatura: { mesFatura: null, confirmada: false },
+    responsavelPadraoId,
+    divisoes: [],
+  }
+}
+
+export function formaDe(ctx: CtxFormas, formaId: string | null): FormaPagamento | undefined {
+  return ctx.formas.find((f) => f.id === formaId)
+}
+
+export function ehCredito(ctx: CtxFormas, formaId: string | null): boolean {
+  return formaDe(ctx, formaId)?.tipo === 'credito'
+}
+
+/** Contas filhas da forma (ativas, mais a conta já escolhida, se estiver inativa). */
+export function contasParaForma(contas: Conta[], formaId: string | null, incluirId?: string | null): Conta[] {
+  return contas.filter((c) => c.forma_pagamento_id === formaId && (c.ativa || c.id === incluirId))
+}
+
+export function cartaoConfig(conta: Conta | undefined | null): CartaoConfig | null {
+  if (!conta || !conta.dia_fechamento || !conta.dia_vencimento) return null
+  return { dia_fechamento: conta.dia_fechamento, dia_vencimento: conta.dia_vencimento, margem_alerta_dias: conta.margem_alerta_dias }
+}
+
+/** Análise da 1ª fatura para o formulário (null se não for crédito ou faltar dado). */
+export function analiseDoForm(form: FormDespesa, ctx: CtxFormas): AnaliseFatura | null {
+  if (!ehCredito(ctx, form.formaId) || !form.data) return null
+  const cfg = cartaoConfig(ctx.contas.find((c) => c.id === form.contaId))
+  if (!cfg) return null
+  return analisarFatura(form.data, cfg)
+}
+
+/** Salvar fica bloqueado até a confirmação quando a compra está na margem de fechamento. */
+export function precisaConfirmarFatura(form: FormDespesa, ctx: CtxFormas): boolean {
+  const a = analiseDoForm(form, ctx)
+  return !!a && a.naMargem && !form.fatura.confirmada
+}
+
+export function divisoesParaEntrada(divisoes: DivisaoForm[]): { ok: true; entradas: EntradaDivisao[] } | { ok: false; erro: string } {
+  const entradas: EntradaDivisao[] = []
+  for (const d of divisoes) {
+    if (!d.responsavelId) return { ok: false, erro: 'Escolha o responsável de cada divisão.' }
+    const quantia = d.modo === 'valor' ? parseBRL(d.texto) : parsePercentual(d.texto)
+    if (quantia === null || quantia <= 0) return { ok: false, erro: 'Informe o valor ou percentual de cada divisão.' }
+    entradas.push({ responsavelId: d.responsavelId, modo: d.modo, quantia })
+  }
+  return { ok: true, entradas }
+}
+
+export type ResultadoPayload = { ok: true; payload: PayloadDespesa } | { ok: false; erro: string }
+
+/** Valida o formulário e monta o payload completo, com parcelas e rateios calculados no aparelho. */
+export function montarPayload(form: FormDespesa, ctx: CtxFormas): ResultadoPayload {
+  const valor = parseBRL(form.valorTexto)
+  if (valor === null || valor <= 0) return { ok: false, erro: 'Informe um valor maior que zero.' }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.data)) return { ok: false, erro: 'Informe a data.' }
+  const forma = formaDe(ctx, form.formaId)
+  if (!forma) return { ok: false, erro: 'Escolha a forma de pagamento.' }
+  const conta = form.contaId ? ctx.contas.find((c) => c.id === form.contaId) : undefined
+  if (form.contaId && (!conta || conta.forma_pagamento_id !== forma.id)) return { ok: false, erro: 'A conta escolhida não pertence a esta forma de pagamento.' }
+  if (forma.exige_conta && !conta) return { ok: false, erro: 'Escolha a conta.' }
+  if (!form.grupoId) return { ok: false, erro: 'Escolha o grupo.' }
+  if (!form.subgrupoId) return { ok: false, erro: 'Escolha o subgrupo.' }
+  if (!form.responsavelPadraoId) return { ok: false, erro: 'Defina o responsável pela despesa.' }
+
+  const credito = forma.tipo === 'credito'
+  const qtd = credito ? form.qtdParcelas : 1
+  if (!Number.isInteger(qtd) || qtd < 1 || qtd > 72) return { ok: false, erro: 'Número de parcelas inválido (1 a 72).' }
+  if (qtd > valor) return { ok: false, erro: 'Valor pequeno demais para tantas parcelas.' }
+
+  let primeiraFatura: DataISO | null = null
+  let alterada = false
+  const cfg = cartaoConfig(conta)
+  if (credito) {
+    if (!conta) return { ok: false, erro: 'Escolha o cartão.' }
+    if (!cfg) return { ok: false, erro: 'O cartão não tem dia de fechamento e vencimento.' }
+    const a = analisarFatura(form.data, cfg)
+    if (a.naMargem && !form.fatura.confirmada) return { ok: false, erro: 'Confirme a fatura da 1ª parcela.' }
+    primeiraFatura = form.fatura.mesFatura ?? a.calculada.mesFatura
+    alterada = primeiraFatura !== a.calculada.mesFatura
+  }
+
+  const div = divisoesParaEntrada(form.divisoes)
+  if (!div.ok) return div
+  const rateio = calcularRateio(valor, form.responsavelPadraoId, div.entradas)
+  if (!rateio.ok) return rateio
+
+  const parcelas = gerarParcelas({ valorCentavos: valor, qtdParcelas: qtd, data: form.data, credito, primeiraFatura, cartao: cfg })
+  const matriz = ratearParcelas(parcelas.map((p) => p.valor_centavos), rateio.rateios)
+
+  return {
+    ok: true,
+    payload: {
+      id: form.id,
+      atualizado_em_esperado: form.atualizadoEmEsperado,
+      data: form.data,
+      valor_centavos: valor,
+      forma_pagamento_id: forma.id,
+      conta_id: conta?.id ?? null,
+      grupo_id: form.grupoId,
+      subgrupo_id: form.subgrupoId,
+      loja: form.loja.trim() || null,
+      descricao: form.descricao.trim() || null,
+      qtd_parcelas: qtd,
+      primeira_fatura: primeiraFatura,
+      fatura_confirmada: credito && form.fatura.confirmada,
+      fatura_alterada_manual: alterada,
+      rateios: rateio.rateios,
+      parcelas: parcelas.map((p, i) => ({ ...p, rateios: matriz[i] })),
+    },
+  }
+}
+
+/**
+ * Converte um payload (da fila ou montado a partir do servidor) de volta para o formulário.
+ * O responsável "do restante" é o padrão do usuário, se ele estiver no rateio; senão, o último.
+ */
+export function payloadParaForm(p: PayloadDespesa, responsavelPadraoUsuario: string | null): FormDespesa {
+  const ids = p.rateios.map((r) => r.responsavel_id)
+  const padrao = responsavelPadraoUsuario && ids.includes(responsavelPadraoUsuario)
+    ? responsavelPadraoUsuario
+    : (ids[ids.length - 1] ?? responsavelPadraoUsuario)
+  const centavosTexto = (c: number) => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')}`
+  return {
+    id: p.id,
+    atualizadoEmEsperado: p.atualizado_em_esperado,
+    data: p.data,
+    valorTexto: centavosTexto(p.valor_centavos),
+    formaId: p.forma_pagamento_id ?? null,
+    contaId: p.conta_id,
+    grupoId: p.grupo_id,
+    subgrupoId: p.subgrupo_id,
+    qtdParcelas: p.qtd_parcelas,
+    loja: p.loja ?? '',
+    descricao: p.descricao ?? '',
+    fatura: { mesFatura: p.primeira_fatura, confirmada: p.primeira_fatura !== null },
+    responsavelPadraoId: padrao,
+    divisoes: p.rateios
+      .filter((r) => r.responsavel_id !== padrao)
+      .map((r) => ({ responsavelId: r.responsavel_id, modo: 'valor' as const, texto: centavosTexto(r.valor_centavos) })),
+  }
+}

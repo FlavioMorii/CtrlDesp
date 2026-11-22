@@ -1,0 +1,61 @@
+import { useState } from 'react'
+import { NavLink, Outlet } from 'react-router-dom'
+import { useOnline } from '../lib/online'
+import { sincronizar, useContadorFila } from '../lib/sync'
+
+const NAV = [
+  { to: '/', rotulo: 'Lançar', icone: '＋', end: true },
+  { to: '/despesas', rotulo: 'Despesas', icone: '☰' },
+  { to: '/a-receber', rotulo: 'A receber', icone: '⇆' },
+  { to: '/pendencias', rotulo: 'Pendências', icone: '⟳' },
+  { to: '/cadastros', rotulo: 'Cadastros', icone: '⚙' },
+]
+
+export default function Layout({ erroCadastros }: { erroCadastros: string | null }) {
+  const online = useOnline()
+  const { pendentes, erros } = useContadorFila()
+  const [sincronizando, setSincronizando] = useState(false)
+
+  async function sync() {
+    setSincronizando(true)
+    try {
+      await sincronizar()
+    } finally {
+      setSincronizando(false)
+    }
+  }
+
+  return (
+    <div className="mx-auto flex min-h-screen max-w-4xl flex-col">
+      <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-4 py-2 backdrop-blur" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+        <h1 className="flex-1 text-lg font-bold text-marca-800">Despesas</h1>
+        {!online && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-700">offline</span>}
+        {(pendentes > 0 || erros > 0) && (
+          <NavLink to="/pendencias" className="flex gap-1 text-xs">
+            {pendentes > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">{pendentes} pendente{pendentes > 1 ? 's' : ''}</span>}
+            {erros > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-800">{erros} com erro</span>}
+          </NavLink>
+        )}
+        <button onClick={sync} disabled={sincronizando || !online} className="rounded-lg px-2 py-1 text-lg text-marca-800 hover:bg-marca-50 disabled:opacity-40" title="Sincronizar agora" aria-label="Sincronizar agora">
+          <span className={sincronizando ? 'inline-block animate-spin' : ''}>⟳</span>
+        </button>
+      </header>
+      {erroCadastros && (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">Não foi possível atualizar os cadastros: {erroCadastros}</div>
+      )}
+      <main className="flex-1 px-4 pb-24 pt-4">
+        <Outlet />
+      </main>
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        <div className="mx-auto flex max-w-4xl">
+          {NAV.map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `flex flex-1 flex-col items-center py-2 text-xs ${isActive ? 'text-marca-700' : 'text-slate-500'}`}>
+              <span className="text-lg leading-none">{n.icone}</span>
+              {n.rotulo}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+    </div>
+  )
+}

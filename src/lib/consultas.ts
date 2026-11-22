@@ -1,0 +1,137 @@
+import { parseISO, somarMeses, toISO, ultimoDiaDoMes, type DataISO } from './parcelas'
+import { supabase } from './supabase'
+import type { DespesaServidor, PayloadDespesa, Responsavel } from './tipos'
+
+export interface RateioParcela {
+  responsavel_id: string
+  valor_centavos: number
+  recebido_em: DataISO | null
+}
+
+export interface LinhaParcela {
+  id: string
+  numero: number
+  valor_centavos: number
+  data_competencia: DataISO
+  data_desembolso: DataISO
+  mes_fatura: DataISO | null
+  despesa: DespesaServidor
+  parcela_rateios: RateioParcela[]
+}
+
+export type Visao = 'competencia' | 'desembolso'
+
+export function intervaloDoMes(mes: DataISO): { ini: DataISO; fim: DataISO } {
+  const { a, m } = parseISO(mes)
+  return { ini: toISO(a, m, 1), fim: toISO(a, m, ultimoDiaDoMes(a, m)) }
+}
+
+export function mesVizinho(mes: DataISO, n: number): DataISO {
+  const { a, m } = parseISO(mes)
+  const r = somarMeses(a, m, n)
+  return toISO(r.a, r.m, 1)
+}
+
+/** Parcelas do mês pela data de competência ou de desembolso, com a despesa e os rateios. */
+export async function buscarParcelasDoMes(visao: Visao, mes: DataISO): Promise<LinhaParcela[]> {
+  const { ini, fim } = intervaloDoMes(mes)
+  const coluna = visao === 'competencia' ? 'data_competencia' : 'data_desembolso'
+  const { data, error } = await supabase
+    .from('parcelas')
+    .select('id, numero, valor_centavos, data_competencia, data_desembolso, mes_fatura, despesa:despesas!inner(*), parcela_rateios(responsavel_id, valor_centavos, recebido_em)')
+    .gte(coluna, ini)
+    .lte(coluna, fim)
+    .order(coluna, { ascending: false })
+    .limit(5000)
+  if (error) throw error
+  return data as unknown as LinhaParcela[]
+}
+
+export interface FiltroValor {
+  /** "meus" = só responsáveis do tipo família; "cheio" = valor total. */
+  soma: 'meus' | 'cheio'
+  responsavelId: string | null
+}
+
+/** Valor de uma parcela segundo a visão escolhida (meus gastos / valor cheio / responsável). */
+export function valorConsiderado(p: LinhaParcela, filtro: FiltroValor, tipos: Map<string, Responsavel['tipo']>): number {
+  if (filtro.soma === 'cheio' && !filtro.responsavelId) return p.valor_centavos
+  return p.parcela_rateios
+    .filter((r) => (filtro.soma === 'cheio' || tipos.get(r.responsavel_id) === 'familia') && (!filtro.responsavelId || r.responsavel_id === filtro.responsavelId))
+    .reduce((s, r) => s + r.valor_centavos, 0)
+}
+
+export interface DespesaCompleta {
+  despesa: DespesaServidor
+  rateios: { responsavel_id: string; valor_centavos: number }[]
+  recebidos: number
+}
+
+export async function buscarDespesa(id: string): Promise<DespesaCompleta | null> {
+  const { data, error } = await supabase
+    .from('despesas')
+    .select('*, despesa_rateios(responsavel_id, valor_centavos), parcelas(id, parcela_rateios(recebido_em))')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const { despesa_rateios, parcelas, ...despesa } = data as DespesaServidor & {
+    despesa_rateios: { responsavel_id: string; valor_centavos: number }[]
+    parcelas: { id: string; parcela_rateios: { recebido_em: string | null }[] }[]
+  }
+  const recebidos = parcelas.flatMap((p) => p.parcela_rateios).filter((r) => r.recebido_em).length
+  return { despesa, rateios: despesa_rateios, recebidos }
+}
+
+/** Payload parcial (sem parcelas) a partir do servidor, para alimentar o formulário de edição. */
+export function despesaParaPayload(d: DespesaCompleta): PayloadDespesa {
+  const x = d.despesa
+  return {
+    id: x.id,
+    atualizado_em_esperado: x.atualizado_em,
+    data: x.data,
+    valor_centavos: Number(x.valor_centavos),
+    forma_pagamento_id: x.forma_pagamento_id,
+    conta_id: x.conta_id,
+    grupo_id: x.grupo_id,
+    subgrupo_id: x.subgrupo_id,
+    loja: x.loja,
+    descricao: x.descricao,
+    qtd_parcelas: x.qtd_parcelas,
+    primeira_fatura: x.primeira_fatura,
+    fatura_confirmada: x.fatura_confirmada,
+    fatura_alterada_manual: x.fatura_alterada_manual,
+    rateios: d.rateios.map((r) => ({ responsavel_id: r.responsavel_id, valor_centavos: Number(r.valor_centavos) })),
+    parcelas: [],
+  }
+}
+
+export interface ItemAReceber {
+  parcela_id: string
+  responsavel_id: string
+  valor_centavos: number
+  recebido_em: DataISO | null
+  parcela: {
+    numero: number
+    data_desembolso: DataISO
+    mes_fatura: DataISO | null
+    despesa: { id: string; data: DataISO; loja: string | null; descricao: string | null; qtd_parcelas: number; conta_id: string | null; grupo_id: string; subgrupo_id: string }
+  }
+}
+
+export async function buscarAReceber(incluirRecebidos: boolean): Promise<ItemAReceber[]> {
+  let q = supabase
+    .from('parcela_rateios')
+    .select('parcela_id, responsavel_id, valor_centavos, recebido_em, responsavel:responsaveis!inner(tipo), parcela:parcelas!inner(numero, data_desembolso, mes_fatura, despesa:despesas!inner(id, data, loja, descricao, qtd_parcelas, conta_id, grupo_id, subgrupo_id))')
+    .eq('responsavel.tipo', 'terceiro')
+    .limit(10000)
+  if (!incluirRecebidos) q = q.is('recebido_em', null)
+  const { data, error } = await q
+  if (error) throw error
+  return data as unknown as ItemAReceber[]
+}
+
+export async function marcarRecebido(responsavelId: string, parcelaIds: string[], data: DataISO | null) {
+  const { error } = await supabase.from('parcela_rateios').update({ recebido_em: data }).eq('responsavel_id', responsavelId).in('parcela_id', parcelaIds)
+  if (error) throw error
+}

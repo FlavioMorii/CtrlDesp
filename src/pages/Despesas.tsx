@@ -1,0 +1,248 @@
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useCadastros } from '../lib/cadastros'
+import { buscarParcelasDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
+import { cartaoConfig } from '../lib/despesa'
+import { formatarBRL } from '../lib/dinheiro'
+import { useOnline } from '../lib/online'
+import { estaNaMargem, formatarData, formatarDiaMes, hojeISO, primeiroDiaDoMes, rotuloMesFatura, rotuloMesLongo } from '../lib/parcelas'
+import { mensagemErro } from '../lib/supabase'
+
+interface Filtros {
+  responsavelId: string
+  usuarioId: string
+  contaId: string
+  forma: string
+  grupoId: string
+  subgrupoId: string
+  proximas: boolean
+}
+const FILTROS_VAZIOS: Filtros = { responsavelId: '', usuarioId: '', contaId: '', forma: '', grupoId: '', subgrupoId: '', proximas: false }
+
+export default function Despesas() {
+  const cad = useCadastros()
+  const online = useOnline()
+  const navigate = useNavigate()
+  const [mes, setMes] = useState(primeiroDiaDoMes(hojeISO()))
+  const [visao, setVisao] = useState<Visao>('competencia')
+  const [soma, setSoma] = useState<FiltroValor['soma']>('meus')
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS)
+  const [mostrarFiltros, setMostrarFiltros] = useState(false)
+
+  const q = useQuery({ queryKey: ['parcelas', visao, mes], queryFn: () => buscarParcelasDoMes(visao, mes) })
+
+  const tipos = useMemo(() => new Map(cad.responsaveis.map((r) => [r.id, r.tipo])), [cad.responsaveis])
+  const nomeResp = (id: string) => cad.responsaveis.find((r) => r.id === id)?.nome ?? '?'
+  const nomeForma = (id: string) => cad.formas.find((f) => f.id === id)?.nome ?? ''
+  const nomeConta = (id: string | null) => cad.contas.find((c) => c.id === id)?.nome ?? ''
+  const nomeGrupo = (id: string) => cad.grupos.find((g) => g.id === id)?.nome ?? ''
+  const nomeSub = (id: string) => cad.subgrupos.find((s) => s.id === id)?.nome ?? ''
+  const filtroValor: FiltroValor = { soma, responsavelId: filtros.responsavelId || null }
+
+  const proxima = (p: LinhaParcela) => {
+    if (!p.mes_fatura) return false // só compras no crédito têm fatura
+    const cfg = cartaoConfig(cad.contas.find((c) => c.id === p.despesa.conta_id))
+    return !!cfg && estaNaMargem(p.despesa.data, cfg)
+  }
+
+  const linhas = useMemo(() => {
+    const d = (p: LinhaParcela) => p.despesa
+    return (q.data ?? []).filter(
+      (p) =>
+        (!filtros.usuarioId || d(p).usuario_id === filtros.usuarioId) &&
+        (!filtros.contaId || d(p).conta_id === filtros.contaId) &&
+        (!filtros.forma || d(p).forma_pagamento_id === filtros.forma) &&
+        (!filtros.grupoId || d(p).grupo_id === filtros.grupoId) &&
+        (!filtros.subgrupoId || d(p).subgrupo_id === filtros.subgrupoId) &&
+        (!filtros.responsavelId || p.parcela_rateios.some((r) => r.responsavel_id === filtros.responsavelId)) &&
+        (!filtros.proximas || proxima(p)),
+    )
+  }, [q.data, filtros, cad.contas]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const total = linhas.reduce((s, p) => s + valorConsiderado(p, filtroValor, tipos), 0)
+  const filtrosAtivos = Object.entries(filtros).filter(([, v]) => v).length
+
+  // ---- Competência: uma linha por despesa ----
+  const porDespesa = useMemo(() => {
+    const m = new Map<string, LinhaParcela[]>()
+    for (const p of linhas) m.set(p.despesa.id, [...(m.get(p.despesa.id) ?? []), p])
+    return [...m.values()].sort((a, b) => b[0].despesa.data.localeCompare(a[0].despesa.data) || b[0].despesa.criado_em.localeCompare(a[0].despesa.criado_em))
+  }, [linhas])
+
+  // ---- Desembolso: faturas (crédito) e demais pagamentos ----
+  const faturas = useMemo(() => {
+    const m = new Map<string, LinhaParcela[]>()
+    for (const p of linhas.filter((x) => x.mes_fatura)) {
+      const k = `${p.despesa.conta_id}|${p.mes_fatura}`
+      m.set(k, [...(m.get(k) ?? []), p])
+    }
+    return [...m.entries()].map(([k, ps]) => ({ chave: k, parcelas: ps.sort((a, b) => b.despesa.data.localeCompare(a.despesa.data)) }))
+  }, [linhas])
+  const outros = linhas.filter((p) => !p.mes_fatura)
+
+  const linha = (grupo: LinhaParcela[], chave: string) => {
+    const p0 = grupo[0]
+    const d = p0.despesa
+    const valor = grupo.reduce((s, p) => s + valorConsiderado(p, filtroValor, tipos), 0)
+    const cheio = grupo.reduce((s, p) => s + p.valor_centavos, 0)
+    const terceiros = grupo.flatMap((p) => p.parcela_rateios).some((r) => tipos.get(r.responsavel_id) === 'terceiro')
+    const parcelaTxt = d.qtd_parcelas > 1 ? (visao === 'competencia' ? `${d.qtd_parcelas}x` : `${p0.numero}/${d.qtd_parcelas}`) : ''
+    return (
+      <button key={chave} onClick={() => navigate(`/despesas/${d.id}`)} className="flex w-full items-start gap-3 px-3 py-2 text-left hover:bg-slate-50">
+        <span className="w-11 shrink-0 pt-0.5 text-xs text-slate-500">{formatarDiaMes(d.data)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">
+            {d.loja || nomeSub(d.subgrupo_id)}
+            {d.fatura_alterada_manual && <span className="ml-1 text-xs text-slate-500" title="Fatura alterada manualmente">✎</span>}
+            {proxima(p0) && <span className="ml-1 text-xs text-orange-600" title="Próxima ao fechamento">⚠</span>}
+            {terceiros && <span className="ml-1 text-xs text-sky-700" title="Dividida com terceiros">⇆</span>}
+          </span>
+          <span className="block truncate text-xs text-slate-500">
+            {nomeGrupo(d.grupo_id)} › {nomeSub(d.subgrupo_id)} · {nomeForma(d.forma_pagamento_id)}
+            {d.conta_id ? ` · ${nomeConta(d.conta_id)}` : ''}
+            {d.descricao ? ` · ${d.descricao}` : ''}
+          </span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block font-semibold tabular-nums">{formatarBRL(valor)}</span>
+          {(valor !== cheio || parcelaTxt) && (
+            <span className="block text-xs text-slate-500">
+              {parcelaTxt}
+              {valor !== cheio ? ` de ${formatarBRL(cheio)}` : ''}
+            </span>
+          )}
+        </span>
+      </button>
+    )
+  }
+
+  const opcoesResp = cad.responsaveis
+  const set = (p: Partial<Filtros>) => setFiltros((f) => ({ ...f, ...p }))
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, -1))} aria-label="Mês anterior">‹</button>
+        <span className="font-semibold capitalize">{rotuloMesLongo(mes)}</span>
+        <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, 1))} aria-label="Próximo mês">›</button>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <div className="flex overflow-hidden rounded-lg border border-slate-300 text-sm">
+          {(['competencia', 'desembolso'] as const).map((v) => (
+            <button key={v} onClick={() => setVisao(v)} className={`px-3 py-1.5 ${visao === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
+              {v === 'competencia' ? 'Competência' : 'Desembolso'}
+            </button>
+          ))}
+        </div>
+        <div className="flex overflow-hidden rounded-lg border border-slate-300 text-sm">
+          {(['meus', 'cheio'] as const).map((v) => (
+            <button key={v} onClick={() => setSoma(v)} className={`px-3 py-1.5 ${soma === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
+              {v === 'meus' ? 'Meus gastos' : 'Valor cheio'}
+            </button>
+          ))}
+        </div>
+        <button className={`chip ${filtrosAtivos ? 'chip-on' : 'chip-off'}`} onClick={() => setMostrarFiltros((x) => !x)}>
+          Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}
+        </button>
+      </div>
+
+      {mostrarFiltros && (
+        <div className="cartao grid gap-2 sm:grid-cols-3">
+          <select className="campo" value={filtros.responsavelId} onChange={(e) => set({ responsavelId: e.target.value })}>
+            <option value="">Responsável: todos</option>
+            {opcoesResp.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
+          </select>
+          <select className="campo" value={filtros.usuarioId} onChange={(e) => set({ usuarioId: e.target.value })}>
+            <option value="">Quem lançou: todos</option>
+            {cad.perfis.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          </select>
+          <select className="campo" value={filtros.forma} onChange={(e) => set({ forma: e.target.value, contaId: '' })}>
+            <option value="">Forma: todas</option>
+            {cad.formas.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+          </select>
+          <select className="campo" value={filtros.contaId} onChange={(e) => set({ contaId: e.target.value })}>
+            <option value="">Conta: todas</option>
+            {cad.contas
+              .filter((c) => !filtros.forma || c.forma_pagamento_id === filtros.forma)
+              .map((c) => <option key={c.id} value={c.id}>{c.nome}{filtros.forma ? '' : ` (${nomeForma(c.forma_pagamento_id)})`}</option>)}
+          </select>
+          <select className="campo" value={filtros.grupoId} onChange={(e) => set({ grupoId: e.target.value, subgrupoId: '' })}>
+            <option value="">Grupo: todos</option>
+            {cad.grupos.map((g) => <option key={g.id} value={g.id}>{g.nome}</option>)}
+          </select>
+          <select className="campo" value={filtros.subgrupoId} onChange={(e) => set({ subgrupoId: e.target.value })} disabled={!filtros.grupoId}>
+            <option value="">Subgrupo: todos</option>
+            {cad.subgrupos.filter((s) => s.grupo_id === filtros.grupoId).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+          </select>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={filtros.proximas} onChange={(e) => set({ proximas: e.target.checked })} />
+            Próximas ao fechamento
+          </label>
+          {filtrosAtivos > 0 && <button className="btn-secundario text-sm" onClick={() => setFiltros(FILTROS_VAZIOS)}>Limpar filtros</button>}
+        </div>
+      )}
+
+      <div className="cartao flex items-baseline justify-between py-3">
+        <span className="text-sm text-slate-600">
+          Total {soma === 'meus' ? '(meus gastos)' : '(valor cheio)'}
+          {filtros.responsavelId ? ` — ${nomeResp(filtros.responsavelId)}` : ''}
+        </span>
+        <span className="text-xl font-bold tabular-nums">{formatarBRL(total)}</span>
+      </div>
+
+      {!online && <p className="text-sm text-slate-500">Sem conexão: a listagem precisa de internet.</p>}
+      {q.isLoading && <p className="text-slate-500">Carregando…</p>}
+      {q.error && <p className="text-red-700">{mensagemErro(q.error)}</p>}
+      {q.data && linhas.length === 0 && <p className="text-center text-slate-500">Nenhuma despesa neste mês.</p>}
+
+      {visao === 'competencia' && porDespesa.length > 0 && (
+        <div className="cartao divide-y divide-slate-100 p-0">
+          {porDespesa.map((g) => linha(g, g[0].despesa.id))}
+        </div>
+      )}
+
+      {visao === 'desembolso' && (
+        <>
+          {faturas.map(({ chave, parcelas }) => {
+            const p0 = parcelas[0]
+            const cheio = parcelas.reduce((s, p) => s + p.valor_centavos, 0)
+            const porResp = new Map<string, number>()
+            for (const r of parcelas.flatMap((p) => p.parcela_rateios)) porResp.set(r.responsavel_id, (porResp.get(r.responsavel_id) ?? 0) + r.valor_centavos)
+            const familia = [...porResp].filter(([id]) => tipos.get(id) === 'familia').reduce((s, [, v]) => s + v, 0)
+            const terceiros = [...porResp].filter(([id]) => tipos.get(id) === 'terceiro')
+            return (
+              <details key={chave} className="cartao p-0" open>
+                <summary className="cursor-pointer list-none px-3 py-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold">
+                      Fatura {nomeConta(p0.despesa.conta_id)} {rotuloMesFatura(p0.mes_fatura!)}
+                      <span className="ml-1 text-xs font-normal text-slate-500">vence {formatarData(p0.data_desembolso)}</span>
+                    </span>
+                    <span className="font-bold tabular-nums">{formatarBRL(cheio)}</span>
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    seus {formatarBRL(familia, false)}
+                    {terceiros.map(([id, v]) => ` · a receber de ${nomeResp(id)} ${formatarBRL(v, false)}`)}
+                  </div>
+                </summary>
+                <div className="divide-y divide-slate-100 border-t border-slate-100">
+                  {parcelas.map((p) => linha([p], p.id))}
+                </div>
+              </details>
+            )
+          })}
+          {outros.length > 0 && (
+            <div className="cartao p-0">
+              <h3 className="px-3 pt-3 text-sm font-semibold text-slate-600">Outros pagamentos</h3>
+              <div className="divide-y divide-slate-100">
+                {outros.map((p) => linha([p], p.id))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

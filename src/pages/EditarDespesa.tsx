@@ -1,0 +1,78 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import DespesaForm from '../components/DespesaForm'
+import { useCadastros } from '../lib/cadastros'
+import { buscarDespesa, despesaParaPayload } from '../lib/consultas'
+import { payloadParaForm } from '../lib/despesa'
+import { useOnline } from '../lib/online'
+import { formatarData } from '../lib/parcelas'
+import { mensagemErro, supabase } from '../lib/supabase'
+import { enviarDespesa } from '../lib/sync'
+import type { PayloadDespesa } from '../lib/tipos'
+
+export default function EditarDespesa() {
+  const { id } = useParams<{ id: string }>()
+  const cad = useCadastros()
+  const online = useOnline()
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const [erroExcluir, setErroExcluir] = useState<string | null>(null)
+  const q = useQuery({ queryKey: ['despesa', id], queryFn: () => buscarDespesa(id!), enabled: !!id, staleTime: 0 })
+
+  if (q.isLoading || !cad.perfil) return <p className="text-slate-500">Carregando…</p>
+  if (q.error) return <p className="text-red-700">{mensagemErro(q.error)}</p>
+  if (!q.data) return <p className="text-slate-500">Despesa não encontrada (talvez tenha sido excluída).</p>
+
+  const d = q.data
+  const inicial = payloadParaForm(despesaParaPayload(d), cad.perfil.responsavel_padrao_id)
+  const lancadoPor = cad.perfis.find((p) => p.id === d.despesa.usuario_id)?.nome
+  const aviso = d.recebidos > 0
+    ? `Esta despesa tem ${d.recebidos} parte(s) de terceiros já marcada(s) como recebida(s). As marcações são mantidas quando a parcela e o responsável continuam os mesmos. Deseja continuar?`
+    : null
+
+  async function salvar(payload: PayloadDespesa) {
+    await enviarDespesa(payload)
+    await qc.invalidateQueries()
+    navigate(-1)
+  }
+
+  async function excluir() {
+    const msg = d.recebidos > 0 ? `${aviso}\n\nA despesa será EXCLUÍDA.` : 'Excluir esta despesa e todas as parcelas?'
+    if (!window.confirm(msg)) return
+    setErroExcluir(null)
+    const { error } = await supabase.rpc('excluir_despesa', { p_id: d.despesa.id, p_atualizado_em: d.despesa.atualizado_em })
+    if (error) {
+      setErroExcluir(mensagemErro(error))
+      return
+    }
+    await qc.invalidateQueries()
+    navigate(-1)
+  }
+
+  return (
+    <div className="mx-auto max-w-xl space-y-3">
+      <div className="flex items-center justify-between">
+        <button className="btn-secundario px-3 py-1" onClick={() => navigate(-1)}>‹ Voltar</button>
+        <span className="text-xs text-slate-500">
+          Lançada por {lancadoPor ?? '?'} em {formatarData(d.despesa.criado_em.slice(0, 10))}
+        </span>
+      </div>
+      <h2 className="text-lg font-semibold">Editar despesa</h2>
+      <DespesaForm
+        key={d.despesa.atualizado_em}
+        inicial={inicial}
+        textoSalvar="Salvar alterações"
+        onSalvar={salvar}
+        avisoAntesDeSalvar={aviso}
+        desabilitado={online ? null : 'Edição e exclusão exigem conexão com a internet.'}
+        rodape={
+          <button type="button" className="btn-perigo py-3" onClick={excluir} disabled={!online}>
+            Excluir
+          </button>
+        }
+      />
+      {erroExcluir && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erroExcluir}</p>}
+    </div>
+  )
+}

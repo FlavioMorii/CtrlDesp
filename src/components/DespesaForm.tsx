@@ -1,0 +1,234 @@
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCadastros } from '../lib/cadastros'
+import { parseBRL } from '../lib/dinheiro'
+import {
+  analiseDoForm,
+  cartaoConfig,
+  contasParaForma,
+  formaDe,
+  montarPayload,
+  precisaConfirmarFatura,
+  type FormDespesa,
+} from '../lib/despesa'
+import { ultimaConta } from '../lib/prefs'
+import { mensagemErro } from '../lib/supabase'
+import type { PayloadDespesa } from '../lib/tipos'
+import DividirDespesa from './DividirDespesa'
+import PrimeiraParcela from './PrimeiraParcela'
+
+interface Props {
+  inicial: FormDespesa
+  textoSalvar: string
+  onSalvar: (payload: PayloadDespesa, form: FormDespesa) => Promise<void>
+  /** Se informado, pede confirmação antes de salvar (ex.: partes já recebidas). */
+  avisoAntesDeSalvar?: string | null
+  desabilitado?: string | null
+  autoFoco?: boolean
+  rodape?: React.ReactNode
+}
+
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape }: Props) {
+  const cad = useCadastros()
+  const [f, setF] = useState<FormDespesa>(inicial)
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  const valorRef = useRef<HTMLInputElement>(null)
+
+  const set = (parcial: Partial<FormDespesa>) => {
+    setErro(null)
+    setF((x) => ({ ...x, ...parcial }))
+  }
+  const semFatura = { fatura: { mesFatura: null, confirmada: false } }
+
+  const ctx = cad
+  const formas = cad.formas.filter((x) => x.ativo || x.id === inicial.formaId)
+  const forma = formaDe(ctx, f.formaId)
+  const credito = forma?.tipo === 'credito'
+  const exigeConta = forma?.exige_conta ?? true
+  const contas = contasParaForma(cad.contas, f.formaId, inicial.contaId)
+  const grupos = cad.grupos.filter((g) => g.ativo || g.id === inicial.grupoId)
+  const subgrupos = cad.subgrupos.filter((s) => s.grupo_id === f.grupoId && (s.ativo || s.id === inicial.subgrupoId))
+  const responsaveis = cad.responsaveis.filter((r) => r.ativo || r.id === f.responsavelPadraoId || f.divisoes.some((d) => d.responsavelId === r.id))
+  const conta = cad.contas.find((c) => c.id === f.contaId)
+  const cfg = cartaoConfig(conta)
+  const analise = useMemo(() => analiseDoForm(f, ctx), [f, ctx])
+  const valorCentavos = parseBRL(f.valorTexto)
+  const bloqueadoFatura = precisaConfirmarFatura(f, ctx)
+
+  function trocarForma(formaId: string) {
+    const nova = formaDe(ctx, formaId)
+    const compat = contasParaForma(cad.contas, formaId, inicial.contaId)
+    let contaId: string | null = null
+    if (compat.some((c) => c.id === f.contaId)) contaId = f.contaId
+    else {
+      const ultima = ultimaConta(formaId)
+      if (ultima && compat.some((c) => c.id === ultima)) contaId = ultima
+      else if (compat.length === 1 && nova?.exige_conta) contaId = compat[0].id
+    }
+    set({ formaId, contaId, qtdParcelas: nova?.tipo === 'credito' ? f.qtdParcelas : 1, ...semFatura })
+  }
+
+  function trocarGrupo(grupoId: string) {
+    const subs = cad.subgrupos.filter((s) => s.grupo_id === grupoId && s.ativo)
+    set({ grupoId, subgrupoId: subs.length === 1 ? subs[0].id : null })
+  }
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault()
+    const r = montarPayload(f, ctx)
+    if (!r.ok) {
+      setErro(r.erro)
+      return
+    }
+    if (avisoAntesDeSalvar && !window.confirm(avisoAntesDeSalvar)) return
+    setSalvando(true)
+    try {
+      await onSalvar(r.payload, f)
+    } catch (err) {
+      setErro(mensagemErro(err))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  if (!cad.perfil) return <p className="text-slate-500">Carregando cadastros…</p>
+
+  return (
+    <form onSubmit={enviar} className="space-y-4">
+      <div className="grid grid-cols-[1fr_auto] gap-3">
+        <div>
+          <label className="rotulo" htmlFor="valor">Valor</label>
+          <div className="flex items-center rounded-lg border border-slate-300 bg-white px-3 focus-within:border-marca-600 focus-within:ring-2 focus-within:ring-marca-600/20">
+            <span className="text-slate-500">R$</span>
+            <input
+              id="valor"
+              ref={valorRef}
+              autoFocus={autoFoco}
+              inputMode="decimal"
+              enterKeyHint="next"
+              autoComplete="off"
+              placeholder="0,00"
+              className="w-full bg-transparent px-2 py-2 text-2xl font-semibold outline-none"
+              value={f.valorTexto}
+              onChange={(e) => set({ valorTexto: e.target.value })}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="rotulo" htmlFor="data">Data</label>
+          <input id="data" type="date" required className="campo py-3" value={f.data} onChange={(e) => set({ data: e.target.value, ...semFatura })} />
+        </div>
+      </div>
+
+      <div>
+        <span className="rotulo">Forma de pagamento</span>
+        {formas.length === 0 ? (
+          <p className="text-sm text-amber-700">Nenhuma forma de pagamento cadastrada. Cadastre em Cadastros › Formas de pagamento e contas.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {formas.map((x) => (
+              <button key={x.id} type="button" onClick={() => trocarForma(x.id)} className={`chip ${f.formaId === x.id ? 'chip-on' : 'chip-off'}`}>
+                {x.nome}
+                {!x.ativo && ' (inativa)'}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {forma && (exigeConta || contas.length > 0) && (
+      <div>
+        <span className="rotulo">{credito ? 'Cartão' : 'Conta'}{exigeConta ? '' : ' (opcional)'}</span>
+        {contas.length === 0 ? (
+          <p className="text-sm text-amber-700">Nenhuma conta cadastrada em "{forma.nome}". Cadastre em Cadastros › Formas de pagamento e contas.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {contas.map((c) => (
+              <button key={c.id} type="button" onClick={() => set({ contaId: f.contaId === c.id && !exigeConta ? null : c.id, ...semFatura })} className={`chip ${f.contaId === c.id ? 'chip-on' : 'chip-off'}`}>
+                {c.nome}
+                {!c.ativa && ' (inativa)'}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      )}
+
+      {credito && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <label className="rotulo mb-0" htmlFor="parcelas">Parcelas</label>
+            <button type="button" className="btn-secundario px-3 py-1" onClick={() => set({ qtdParcelas: Math.max(1, f.qtdParcelas - 1) })}>−</button>
+            <input id="parcelas" inputMode="numeric" className="campo w-16 text-center" value={f.qtdParcelas} onChange={(e) => set({ qtdParcelas: Math.max(1, Math.min(72, Number(e.target.value.replace(/\D/g, '')) || 1)) })} />
+            <button type="button" className="btn-secundario px-3 py-1" onClick={() => set({ qtdParcelas: Math.min(72, f.qtdParcelas + 1) })}>+</button>
+          </div>
+          {analise && cfg ? (
+            <PrimeiraParcela analise={analise} cartao={cfg} escolha={f.fatura} onEscolha={(fatura) => set({ fatura })} qtdParcelas={f.qtdParcelas} valorCentavos={valorCentavos} />
+          ) : conta ? (
+            <p className="text-sm text-amber-700">Este cartão não tem dia de fechamento/vencimento.</p>
+          ) : null}
+        </div>
+      )}
+
+      <div>
+        <span className="rotulo">Grupo</span>
+        <div className="flex flex-wrap gap-2">
+          {grupos.map((g) => (
+            <button key={g.id} type="button" onClick={() => trocarGrupo(g.id)} className={`chip ${f.grupoId === g.id ? 'chip-on' : 'chip-off'}`}>
+              {g.nome}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {f.grupoId && (
+        <div>
+          <span className="rotulo">Subgrupo</span>
+          <div className="flex flex-wrap gap-2">
+            {subgrupos.map((s) => (
+              <button key={s.id} type="button" onClick={() => set({ subgrupoId: s.id })} className={`chip ${f.subgrupoId === s.id ? 'chip-on' : 'chip-off'}`}>
+                {s.nome}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="rotulo" htmlFor="loja">Loja (opcional)</label>
+          <input id="loja" list="lojas" className="campo" autoComplete="off" value={f.loja} onChange={(e) => set({ loja: e.target.value })} />
+          <datalist id="lojas">
+            {cad.lojas.map((l) => (
+              <option key={l} value={l} />
+            ))}
+          </datalist>
+        </div>
+        <div>
+          <label className="rotulo" htmlFor="descricao">Descrição (opcional)</label>
+          <input id="descricao" className="campo" value={f.descricao} onChange={(e) => set({ descricao: e.target.value })} />
+        </div>
+      </div>
+
+      <DividirDespesa
+        totalCentavos={valorCentavos}
+        responsaveis={responsaveis}
+        padraoId={f.responsavelPadraoId}
+        onPadrao={(id) => set({ responsavelPadraoId: id, divisoes: f.divisoes.filter((d) => d.responsavelId !== id) })}
+        divisoes={f.divisoes}
+        onChange={(divisoes) => set({ divisoes })}
+      />
+
+      {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</p>}
+      {desabilitado && <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">{desabilitado}</p>}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" className="btn-primario flex-1 py-3 text-lg" disabled={salvando || bloqueadoFatura || !!desabilitado}>
+          {salvando ? 'Salvando…' : textoSalvar}
+        </button>
+        {rodape}
+      </div>
+      {bloqueadoFatura && <p className="text-center text-sm text-orange-700">Escolha a fatura da 1ª parcela para habilitar o Salvar.</p>}
+    </form>
+  )
+}
