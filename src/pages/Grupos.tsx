@@ -1,8 +1,16 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import CampoNomeSigla from '../components/CampoNomeSigla'
 import ExcluirCadastro, { AvisoUsoCadastros, useUsoCadastros } from '../components/ExcluirCadastro'
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro, supabase } from '../lib/supabase'
+import { normalizarSigla } from '../lib/tipos'
+
+interface EdGrupo {
+  id: string | null
+  nome: string
+  sigla: string
+}
 
 export default function Grupos() {
   const cad = useCadastros()
@@ -10,23 +18,56 @@ export default function Grupos() {
   const [erro, setErro] = useState<string | null>(null)
   const [aberto, setAberto] = useState<string | null>(null)
   const { uso, carregado, erro: erroUso } = useUsoCadastros()
+  const [edGrupo, setEdGrupo] = useState<EdGrupo | null>(null)
 
-  async function executar(acao: () => PromiseLike<{ error: unknown }>) {
+  async function executar(acao: () => PromiseLike<{ error: unknown }>): Promise<boolean> {
     setErro(null)
     const { error } = await acao()
-    if (error) return setErro(mensagemErro(error))
+    if (error) {
+      setErro(mensagemErro(error))
+      return false
+    }
     await atualizarCadastros()
+    return true
   }
+
+  async function salvarGrupo(e: FormEvent) {
+    e.preventDefault()
+    if (!edGrupo) return
+    const nome = edGrupo.nome.trim()
+    if (!nome) return setErro('Informe o nome do grupo.')
+    const dados = { nome, sigla: normalizarSigla(edGrupo.sigla) }
+    const ok = await executar(() =>
+      edGrupo.id ? supabase.from('grupos').update(dados).eq('id', edGrupo.id) : supabase.from('grupos').insert(dados),
+    )
+    if (ok) setEdGrupo(null)
+  }
+
+  const formGrupo = (ed: EdGrupo) => (
+    <form onSubmit={salvarGrupo} className="space-y-3">
+      <CampoNomeSigla
+        rotuloNome="Nome do grupo"
+        nome={ed.nome}
+        sigla={ed.sigla}
+        placeholderNome="Ex.: Alimentação"
+        placeholderSigla="ALI"
+        onNome={(nome) => setEdGrupo({ ...ed, nome })}
+        onSigla={(sigla) => setEdGrupo({ ...ed, sigla })}
+        autoFoco
+      />
+      {erro && <p className="text-sm text-red-700">{erro}</p>}
+      <div className="flex gap-2">
+        <button className="btn-primario flex-1">Salvar</button>
+        <button type="button" className="btn-secundario" onClick={() => setEdGrupo(null)}>Cancelar</button>
+      </div>
+    </form>
+  )
 
   const pedirNome = (atual = '') => {
     const n = window.prompt('Nome:', atual)?.trim()
     return n ? n : null
   }
 
-  function novoGrupo() {
-    const nome = pedirNome()
-    if (nome) void executar(() => supabase.from('grupos').insert({ nome }))
-  }
   function novoSub(grupo_id: string) {
     const nome = pedirNome()
     if (nome) void executar(() => supabase.from('subgrupos').insert({ grupo_id, nome }))
@@ -43,24 +84,30 @@ export default function Grupos() {
     <div className="mx-auto max-w-xl space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Grupos e subgrupos</h2>
-        <button className="btn-primario py-1" disabled={!online} onClick={novoGrupo}>+ Grupo</button>
+        <button className="btn-primario py-1" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: null, nome: '', sigla: '' }) }}>+ Grupo</button>
       </div>
       {!online && <p className="text-sm text-slate-500">Alterar cadastros exige conexão.</p>}
-      {erro && <p className="text-sm text-red-700">{erro}</p>}
+      {erro && !edGrupo && <p className="text-sm text-red-700">{erro}</p>}
       <AvisoUsoCadastros erro={erroUso} />
+      {edGrupo && !edGrupo.id && <div className="cartao">{formGrupo(edGrupo)}</div>}
       <p className="text-xs text-slate-500">Itens inativos somem do lançamento, mas continuam nas despesas antigas.</p>
       {cad.grupos.map((g) => {
         const subs = cad.subgrupos.filter((s) => s.grupo_id === g.id)
         return (
           <div key={g.id} className={`cartao p-0 ${g.ativo ? '' : 'opacity-60'}`}>
             <button className="flex w-full items-center justify-between px-3 py-3 text-left" onClick={() => setAberto(aberto === g.id ? null : g.id)}>
-              <span className="font-medium">{g.nome}{!g.ativo && ' (inativo)'}</span>
+              <span className="font-medium">
+                {g.nome}
+                {g.sigla && <span className="ml-1.5 rounded bg-marca-100 px-1.5 py-0.5 text-xs font-semibold text-marca-800">{g.sigla}</span>}
+                {!g.ativo && ' (inativo)'}
+              </span>
               <span className="text-sm text-slate-500">{subs.filter((s) => s.ativo).length} subgrupos {aberto === g.id ? '▲' : '▼'}</span>
             </button>
             {aberto === g.id && (
               <div className="space-y-2 border-t border-slate-100 p-3">
+                {edGrupo?.id === g.id && formGrupo(edGrupo)}
                 <div className="flex flex-wrap gap-2">
-                  <button className="btn-secundario py-1 text-sm" disabled={!online} onClick={() => renomear('grupos', g.id, g.nome)}>Renomear</button>
+                  <button className="btn-secundario py-1 text-sm" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: g.id, nome: g.nome, sigla: g.sigla ?? '' }) }}>Editar</button>
                   <button className="btn-secundario py-1 text-sm" disabled={!online} onClick={() => alternar('grupos', g.id, g.ativo)}>{g.ativo ? 'Desativar' : 'Reativar'}</button>
                   <button className="btn-primario py-1 text-sm" disabled={!online} onClick={() => novoSub(g.id)}>+ Subgrupo</button>
                   <ExcluirCadastro tipo="grupo" id={g.id} nome={g.nome} usos={uso('grupo', g.id)} carregado={carregado}

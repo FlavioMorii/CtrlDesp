@@ -19,7 +19,7 @@ npm run icons     # regera os ícones PNG em public/
 
 1. Crie um projeto em <https://supabase.com>.
 2. No **SQL Editor**, rode, em ordem, os arquivos de `supabase/migrations/`:
-   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql` e `0007_versao_banco.sql`.
+   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql` e `0008_siglas.sql`.
    Se faltar alguma, o app mostra no topo um aviso vermelho dizendo qual arquivo rodar.
    (Com a Supabase CLI: `supabase link` e depois `supabase db push`.)
 3. Em **Authentication → Users → Add user**, crie os 2 ou 3 usuários (e-mail e senha, com "Auto Confirm User").

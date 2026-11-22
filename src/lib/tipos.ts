@@ -9,6 +9,8 @@ export interface FormaPagamento {
   id: string
   familia_id: string
   nome: string
+  /** Até 3 caracteres; opcional. */
+  sigla?: string | null
   tipo: TipoForma
   exige_conta: boolean
   ordem: number
@@ -21,6 +23,7 @@ export interface Conta {
   familia_id: string
   forma_pagamento_id: string
   nome: string
+  sigla?: string | null
   dia_fechamento: number | null
   dia_vencimento: number | null
   margem_alerta_dias: number
@@ -31,6 +34,7 @@ export interface Grupo {
   id: string
   familia_id: string
   nome: string
+  sigla?: string | null
   ativo: boolean
 }
 
@@ -112,4 +116,15 @@ export const TIPOS_FORMA: { valor: TipoForma; rotulo: string; descricao: string 
 
 export function ordenarFormas<T extends { ordem: number; nome: string }>(formas: T[]): T[] {
   return [...formas].sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'))
+}
+
+/** Texto do botão no lançamento: a sigla (se existir e o modo siglas estiver ligado) ou o nome. */
+export function rotulo(item: { nome: string; sigla?: string | null }, usarSigla: boolean): string {
+  return usarSigla && item.sigla ? item.sigla : item.nome
+}
+
+/** Normaliza a sigla digitada: sem espaços nas pontas, maiúscula, até 3 caracteres; vazia vira null. */
+export function normalizarSigla(texto: string): string | null {
+  const s = texto.trim().toUpperCase().slice(0, 3)
+  return s === '' ? null : s
 }

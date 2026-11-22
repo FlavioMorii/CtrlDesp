@@ -35,6 +35,7 @@ export function mensagemErro(erro: unknown): string {
     return 'O banco do Supabase está desatualizado (falta rodar uma migration). Veja o aviso no topo do app.'
   if (/jwt expired|invalid jwt|refresh token/i.test(msg)) return 'Sua sessão expirou. Saia e entre novamente.'
   if (/permission denied/i.test(msg)) return 'Sem permissão para esta operação. Verifique se todas as migrations foram aplicadas.'
+  if (/sigla_check/i.test(msg)) return 'A sigla deve ter de 1 a 3 caracteres.'
   if (/violates foreign key/i.test(msg)) return 'Este item está sendo usado em outro registro e não pode ser removido.'
   return msg
 }

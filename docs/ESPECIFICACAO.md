@@ -64,6 +64,7 @@ Cadastro editável pela família (tela "Formas de pagamento e contas").
 | Campo | Regra |
 |---|---|
 | Nome | Livre. Ex.: "Crédito", "Pix", "Vale-refeição" |
+| Sigla | Opcional, até 3 caracteres (gravada em maiúsculas). Ex.: "PIX" |
 | Tipo | `credito` (parcelável, com fatura; as contas são cartões) ou `avista` (desembolso na data da compra) |
 | Conta obrigatória | Se a despesa precisa informar uma conta. Sempre sim no crédito |
 | Ordem | Ordem dos botões no lançamento |
@@ -79,6 +80,7 @@ Representam onde o dinheiro sai. **Cada conta pertence a uma única forma de pag
 |---|---|
 | Forma de pagamento | Obrigatória; não muda depois que a conta tem despesas |
 | Nome | Livre. Ex.: "Cartão Master", "Banco BB", "Carteira" |
+| Sigla | Opcional, até 3 caracteres. Ex.: "MC", "BB" |
 | Dia de fechamento | Obrigatório nas formas de crédito (1 a 31) |
 | Dia de vencimento | Obrigatório nas formas de crédito (1 a 31) |
 | Margem de alerta (dias) | Só crédito; padrão **3** (ver §5.3) |
@@ -86,6 +88,7 @@ Representam onde o dinheiro sai. **Cada conta pertence a uma única forma de pag
 
 ### 3.4 Grupos e Subgrupos de despesa
 - Dois níveis: **Grupo** › **Subgrupo**. Ex.: Alimentação › Mercado; Transporte › Combustível.
+- O grupo pode ter uma **sigla** opcional de até 3 caracteres (ex.: "ALI").
 - Ambos são obrigatórios na despesa, e o subgrupo é filtrado pelo grupo.
 - O sistema começa com uma lista inicial editável, carregada pelo seed:
   - Alimentação: Mercado, Restaurante, Delivery, Padaria
@@ -128,6 +131,7 @@ A tela inicial do app tem foco em **rapidez**, com a meta de menos de 5 segundos
 | Descrição | Não | Texto livre |
 | Dividir | Não | Seção expansível (§6) |
 
+- **Nomes ou siglas:** uma chave "Nomes | Siglas" no lançamento troca o texto dos botões de forma, conta e grupo. Itens sem sigla mostram o nome. A escolha fica salva no aparelho, e a chave só aparece se algum item tiver sigla.
 - Depois de salvar, o formulário é limpo (mantendo forma e conta) e mostra o aviso "Salvo" ou "Salvo offline".
 
 ---

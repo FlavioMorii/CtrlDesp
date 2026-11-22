@@ -10,10 +10,10 @@ import {
   precisaConfirmarFatura,
   type FormDespesa,
 } from '../lib/despesa'
-import { ultimaConta } from '../lib/prefs'
+import { definirExibirSiglas, exibirSiglas, ultimaConta } from '../lib/prefs'
 import { mensagemErro } from '../lib/supabase'
 import { hojeISO } from '../lib/parcelas'
-import type { PayloadDespesa } from '../lib/tipos'
+import { rotulo, type PayloadDespesa } from '../lib/tipos'
 import DividirDespesa from './DividirDespesa'
 import PrimeiraParcela from './PrimeiraParcela'
 
@@ -35,6 +35,11 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
+  const [siglas, setSiglas] = useState(exibirSiglas)
+  const alternarSiglas = (v: boolean) => {
+    setSiglas(v)
+    definirExibirSiglas(v)
+  }
   const valorRef = useRef<HTMLInputElement>(null)
 
   const set = (parcial: Partial<FormDespesa>) => {
@@ -56,6 +61,10 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
   const subgrupos = cad.subgrupos.filter((s) => s.grupo_id === f.grupoId && (s.ativo || s.id === inicial.subgrupoId))
   const responsaveis = cad.responsaveis.filter((r) => r.ativo || r.id === f.responsavelPadraoId || f.divisoes.some((d) => d.responsavelId === r.id))
   const conta = cad.contas.find((c) => c.id === f.contaId)
+  // A chave Nomes/Siglas só aparece se algum item tiver sigla cadastrada.
+  const temSiglas = [...cad.formas, ...cad.contas, ...cad.grupos].some((x) => x.sigla)
+  const usarSigla = siglas && temSiglas
+  const dica = (x: { nome: string; sigla?: string | null }) => (usarSigla && x.sigla ? x.nome : undefined)
   const cfg = cartaoConfig(conta)
   const analise = useMemo(() => analiseDoForm(f, ctx), [f, ctx])
   const valorCentavos = parseBRL(f.valorTexto)
@@ -139,14 +148,25 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       </div>
 
       <div>
-        <span className="rotulo">Forma de pagamento</span>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="rotulo mb-0">Forma de pagamento</span>
+          {temSiglas && (
+            <div className="flex overflow-hidden rounded-lg border border-slate-300 text-xs" role="group" aria-label="Exibir botões por">
+              {([false, true] as const).map((v) => (
+                <button key={String(v)} type="button" aria-pressed={siglas === v} onClick={() => alternarSiglas(v)} className={`px-2 py-1 ${siglas === v ? 'bg-marca-700 text-white' : 'bg-white text-slate-600'}`}>
+                  {v ? 'Siglas' : 'Nomes'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         {formas.length === 0 ? (
           <p className="text-sm text-amber-700">Nenhuma forma de pagamento cadastrada. Cadastre em Cadastros › Formas de pagamento e contas.</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {formas.map((x) => (
-              <button key={x.id} type="button" onClick={() => trocarForma(x.id)} className={`chip ${f.formaId === x.id ? 'chip-on' : 'chip-off'}`}>
-                {x.nome}
+              <button key={x.id} type="button" title={dica(x)} aria-label={x.nome} onClick={() => trocarForma(x.id)} className={`chip ${f.formaId === x.id ? 'chip-on' : 'chip-off'}`}>
+                {rotulo(x, usarSigla)}
                 {!x.ativo && ' (inativa)'}
               </button>
             ))}
@@ -162,8 +182,8 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
         ) : (
           <div className="flex flex-wrap gap-2">
             {contas.map((c) => (
-              <button key={c.id} type="button" onClick={() => set({ contaId: f.contaId === c.id && !exigeConta ? null : c.id, ...semFatura })} className={`chip ${f.contaId === c.id ? 'chip-on' : 'chip-off'}`}>
-                {c.nome}
+              <button key={c.id} type="button" title={dica(c)} aria-label={c.nome} onClick={() => set({ contaId: f.contaId === c.id && !exigeConta ? null : c.id, ...semFatura })} className={`chip ${f.contaId === c.id ? 'chip-on' : 'chip-off'}`}>
+                {rotulo(c, usarSigla)}
                 {!c.ativa && ' (inativa)'}
               </button>
             ))}
@@ -192,8 +212,8 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
         <span className="rotulo">Grupo</span>
         <div className="flex flex-wrap gap-2">
           {grupos.map((g) => (
-            <button key={g.id} type="button" onClick={() => trocarGrupo(g.id)} className={`chip ${f.grupoId === g.id ? 'chip-on' : 'chip-off'}`}>
-              {g.nome}
+            <button key={g.id} type="button" title={dica(g)} aria-label={g.nome} onClick={() => trocarGrupo(g.id)} className={`chip ${f.grupoId === g.id ? 'chip-on' : 'chip-off'}`}>
+              {rotulo(g, usarSigla)}
             </button>
           ))}
         </div>

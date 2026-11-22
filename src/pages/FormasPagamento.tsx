@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react'
+import CampoNomeSigla from '../components/CampoNomeSigla'
 import ExcluirCadastro, { AvisoUsoCadastros, useUsoCadastros } from '../components/ExcluirCadastro'
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro, supabase } from '../lib/supabase'
-import { TIPOS_FORMA, type Conta, type FormaPagamento, type TipoForma } from '../lib/tipos'
+import { normalizarSigla, TIPOS_FORMA, type Conta, type FormaPagamento, type TipoForma } from '../lib/tipos'
 
 interface EdForma {
   id: string | null
   nome: string
+  sigla: string
   tipo: TipoForma
   exige_conta: boolean
   ativo: boolean
@@ -17,6 +19,7 @@ interface EdConta {
   id: string | null
   formaId: string
   nome: string
+  sigla: string
   dia_fechamento: string
   dia_vencimento: string
   margem_alerta_dias: string
@@ -59,20 +62,20 @@ export default function FormasPagamento() {
   function novaForma() {
     setEdConta(null)
     setErro(null)
-    setEdForma({ id: null, nome: '', tipo: 'avista', exige_conta: true, ativo: true })
+    setEdForma({ id: null, nome: '', sigla: '', tipo: 'avista', exige_conta: true, ativo: true })
   }
 
   function editarForma(f: FormaPagamento) {
     setEdConta(null)
     setErro(null)
-    setEdForma({ id: f.id, nome: f.nome, tipo: f.tipo, exige_conta: f.exige_conta, ativo: f.ativo })
+    setEdForma({ id: f.id, nome: f.nome, sigla: f.sigla ?? '', tipo: f.tipo, exige_conta: f.exige_conta, ativo: f.ativo })
   }
 
   async function salvarForma(e: FormEvent) {
     e.preventDefault()
     if (!edForma) return
     if (!edForma.nome.trim()) return setErro('Informe o nome.')
-    const dados = { nome: edForma.nome.trim(), tipo: edForma.tipo, exige_conta: edForma.exige_conta, ativo: edForma.ativo }
+    const dados = { nome: edForma.nome.trim(), sigla: normalizarSigla(edForma.sigla), tipo: edForma.tipo, exige_conta: edForma.exige_conta, ativo: edForma.ativo }
     const ordem = Math.max(0, ...cad.formas.map((f) => f.ordem)) + 1
     const ok = await executar(() =>
       edForma.id
@@ -103,14 +106,14 @@ export default function FormasPagamento() {
   function novaConta(formaId: string) {
     setEdForma(null)
     setErro(null)
-    setEdConta({ id: null, formaId, nome: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true })
+    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true })
   }
 
   function editarConta(c: Conta) {
     setEdForma(null)
     setErro(null)
     setEdConta({
-      id: c.id, formaId: c.forma_pagamento_id, nome: c.nome, ativa: c.ativa,
+      id: c.id, formaId: c.forma_pagamento_id, nome: c.nome, sigla: c.sigla ?? '', ativa: c.ativa,
       dia_fechamento: c.dia_fechamento?.toString() ?? '', dia_vencimento: c.dia_vencimento?.toString() ?? '',
       margem_alerta_dias: String(c.margem_alerta_dias),
     })
@@ -131,6 +134,7 @@ export default function FormasPagamento() {
     if (credito && !(Number.isInteger(margem) && margem >= 0 && margem <= 15)) return setErro('Margem de alerta deve ser de 0 a 15 dias.')
     const dados = {
       nome: edConta.nome.trim(),
+      sigla: normalizarSigla(edConta.sigla),
       forma_pagamento_id: edConta.formaId,
       dia_fechamento: credito ? dia(edConta.dia_fechamento) : null,
       dia_vencimento: credito ? dia(edConta.dia_vencimento) : null,
@@ -149,10 +153,16 @@ export default function FormasPagamento() {
     const setF = (p: Partial<EdForma>) => setEdForma({ ...ed, ...p })
     return (
       <form onSubmit={salvarForma} className="space-y-3">
-        <div>
-          <label className="rotulo">Nome da forma</label>
-          <input className="campo" autoFocus value={ed.nome} onChange={(e) => setF({ nome: e.target.value })} placeholder="Ex.: Pix, Vale-refeição" />
-        </div>
+        <CampoNomeSigla
+          rotuloNome="Nome da forma"
+          nome={ed.nome}
+          sigla={ed.sigla}
+          placeholderNome="Ex.: Pix, Vale-refeição"
+          placeholderSigla="PIX"
+          onNome={(nome) => setF({ nome })}
+          onSigla={(sigla) => setF({ sigla })}
+          autoFoco
+        />
         <div>
           <span className="rotulo">Comportamento</span>
           <div className="space-y-2">
@@ -203,10 +213,16 @@ export default function FormasPagamento() {
     const setC = (p: Partial<EdConta>) => setEdConta({ ...ed, ...p })
     return (
       <form onSubmit={salvarConta} className="space-y-3 rounded-lg border border-marca-200 bg-marca-50/40 p-3">
-        <div>
-          <label className="rotulo">{credito ? 'Nome do cartão' : 'Nome da conta'}</label>
-          <input className="campo" autoFocus value={ed.nome} onChange={(e) => setC({ nome: e.target.value })} placeholder={credito ? 'Ex.: Cartão Master' : 'Ex.: Banco BB'} />
-        </div>
+        <CampoNomeSigla
+          rotuloNome={credito ? 'Nome do cartão' : 'Nome da conta'}
+          nome={ed.nome}
+          sigla={ed.sigla}
+          placeholderNome={credito ? 'Ex.: Cartão Master' : 'Ex.: Banco BB'}
+          placeholderSigla={credito ? 'MC' : 'BB'}
+          onNome={(nome) => setC({ nome })}
+          onSigla={(sigla) => setC({ sigla })}
+          autoFoco
+        />
         {credito && (
           <div className="grid grid-cols-3 gap-2">
             <div>
@@ -264,6 +280,7 @@ export default function FormasPagamento() {
             <button className="flex w-full items-center justify-between gap-2 px-3 py-3 text-left" onClick={() => setAberta(expandida ? null : f.id)}>
               <span className="min-w-0">
                 <span className="font-medium">{f.nome}</span>
+                {f.sigla && <span className="ml-1.5 rounded bg-marca-100 px-1.5 py-0.5 text-xs font-semibold text-marca-800">{f.sigla}</span>}
                 {!f.ativo && <span className="ml-1 text-sm">(inativa)</span>}
                 <span className="mt-0.5 flex flex-wrap gap-1 text-xs">
                   <span className={`rounded-full px-2 py-0.5 ${credito ? 'bg-violet-100 text-violet-800' : 'bg-slate-100 text-slate-700'}`}>{credito ? 'Crédito' : 'À vista'}</span>
@@ -298,7 +315,11 @@ export default function FormasPagamento() {
                       <li key={c.id}>
                         <button disabled={!online} onClick={() => editarConta(c)} className={`flex w-full items-center justify-between py-2 text-left text-sm hover:bg-slate-50 ${c.ativa ? '' : 'opacity-50'}`}>
                           <span>
-                            <span className="block font-medium">{c.nome}{!c.ativa && ' (inativa)'}</span>
+                            <span className="block font-medium">
+                              {c.nome}
+                              {c.sigla && <span className="ml-1.5 rounded bg-marca-100 px-1.5 py-0.5 text-xs font-semibold text-marca-800">{c.sigla}</span>}
+                              {!c.ativa && ' (inativa)'}
+                            </span>
                             {credito && (
                               <span className="text-xs text-slate-500">
                                 fecha dia {c.dia_fechamento}, vence dia {c.dia_vencimento} · alerta {c.margem_alerta_dias} dias

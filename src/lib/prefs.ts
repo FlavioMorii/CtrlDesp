@@ -24,3 +24,11 @@ export function lembrarEscolha(formaId: string, contaId: string | null) {
   gravar('ultima_forma_id', formaId)
   if (contaId) gravar(`ultima_conta:${formaId}`, contaId)
 }
+
+/** Lançamento: mostrar siglas em vez de nomes nos botões de forma, conta e grupo. */
+export function exibirSiglas(): boolean {
+  return ler('exibir_siglas') === '1'
+}
+export function definirExibirSiglas(v: boolean) {
+  gravar('exibir_siglas', v ? '1' : '0')
+}
