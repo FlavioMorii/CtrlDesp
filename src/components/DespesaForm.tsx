@@ -12,6 +12,7 @@ import {
 } from '../lib/despesa'
 import { ultimaConta } from '../lib/prefs'
 import { mensagemErro } from '../lib/supabase'
+import { hojeISO } from '../lib/parcelas'
 import type { PayloadDespesa } from '../lib/tipos'
 import DividirDespesa from './DividirDespesa'
 import PrimeiraParcela from './PrimeiraParcela'
@@ -25,9 +26,11 @@ interface Props {
   desabilitado?: string | null
   autoFoco?: boolean
   rodape?: React.ReactNode
+  /** Chamado na primeira alteração feita pelo usuário. */
+  onAlterado?: () => void
 }
 
-export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape }: Props) {
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado }: Props) {
   const cad = useCadastros()
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
@@ -37,7 +40,10 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
   const set = (parcial: Partial<FormDespesa>) => {
     setErro(null)
     setF((x) => ({ ...x, ...parcial }))
+    onAlterado?.()
   }
+  const hoje = hojeISO()
+  const dataNaoEHoje = f.data !== hoje
   const semFatura = { fatura: { mesFatura: null, confirmada: false } }
 
   const ctx = cad
@@ -115,8 +121,20 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
           </div>
         </div>
         <div>
-          <label className="rotulo" htmlFor="data">Data</label>
-          <input id="data" type="date" required className="campo py-3" value={f.data} onChange={(e) => set({ data: e.target.value, ...semFatura })} />
+          <label className={`rotulo ${dataNaoEHoje ? 'text-amber-700' : ''}`} htmlFor="data">Data{dataNaoEHoje ? ' (não é hoje)' : ''}</label>
+          <input
+            id="data"
+            type="date"
+            required
+            className={`campo py-3 ${dataNaoEHoje ? 'border-amber-400 bg-amber-50' : ''}`}
+            value={f.data}
+            onChange={(e) => set({ data: e.target.value, ...semFatura })}
+          />
+          {dataNaoEHoje && (
+            <button type="button" className="mt-1 text-xs font-medium text-marca-700 underline" onClick={() => set({ data: hoje, ...semFatura })}>
+              Usar hoje
+            </button>
+          )}
         </div>
       </div>
 

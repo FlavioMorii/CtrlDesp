@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import DespesaForm from '../components/DespesaForm'
 import { useCadastros } from '../lib/cadastros'
 import { buscarDespesa, despesaParaPayload } from '../lib/consultas'
@@ -16,6 +16,9 @@ export default function EditarDespesa() {
   const cad = useCadastros()
   const online = useOnline()
   const navigate = useNavigate()
+  const location = useLocation()
+  // Volta para a tela anterior do app; se a página foi aberta direto (link/recarga), vai para a lista.
+  const voltar = () => (location.key !== 'default' ? navigate(-1) : navigate('/despesas', { replace: true }))
   const qc = useQueryClient()
   const [erroExcluir, setErroExcluir] = useState<string | null>(null)
   const q = useQuery({ queryKey: ['despesa', id], queryFn: () => buscarDespesa(id!), enabled: !!id, staleTime: 0 })
@@ -34,7 +37,7 @@ export default function EditarDespesa() {
   async function salvar(payload: PayloadDespesa) {
     await enviarDespesa(payload)
     await qc.invalidateQueries()
-    navigate(-1)
+    voltar()
   }
 
   async function excluir() {
@@ -47,13 +50,13 @@ export default function EditarDespesa() {
       return
     }
     await qc.invalidateQueries()
-    navigate(-1)
+    voltar()
   }
 
   return (
     <div className="mx-auto max-w-xl space-y-3">
       <div className="flex items-center justify-between">
-        <button className="btn-secundario px-3 py-1" onClick={() => navigate(-1)}>‹ Voltar</button>
+        <button className="btn-secundario px-3 py-1" onClick={voltar}>‹ Voltar</button>
         <span className="text-xs text-slate-500">
           Lançada por {lancadoPor ?? '?'} em {formatarData(d.despesa.criado_em.slice(0, 10))}
         </span>

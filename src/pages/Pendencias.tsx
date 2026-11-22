@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import DespesaForm from '../components/DespesaForm'
+import { appInstalado, ehIOS } from '../lib/armazenamento'
 import { useCadastros } from '../lib/cadastros'
 import { payloadParaForm } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
@@ -79,6 +80,12 @@ export default function Pendencias() {
         <button className="btn-primario py-1 text-sm" disabled={!online || fila.length === 0} onClick={sincronizarAgora}>Sincronizar agora</button>
       </div>
       {msg && <p className="text-sm text-slate-600">{msg}</p>}
+      {fila.length > 0 && ehIOS() && !appInstalado() && (
+        <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
+          Atenção: no iPhone, pelo navegador, o Safari pode apagar lançamentos ainda não enviados se o site ficar dias sem uso.
+          Envie-os assim que tiver conexão e instale o app na tela inicial.
+        </p>
+      )}
       {fila.length === 0 ? (
         <p className="text-center text-slate-500">Nada pendente. Todos os lançamentos foram enviados.</p>
       ) : (

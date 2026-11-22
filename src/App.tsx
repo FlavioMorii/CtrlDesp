@@ -2,10 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
+import { pedirArmazenamentoPersistente } from './lib/armazenamento'
 import { useAuth } from './lib/auth'
 import { atualizarCadastros, useCadastros } from './lib/cadastros'
 import { mensagemErro, supabaseConfigurado } from './lib/supabase'
 import { aoSincronizar, sincronizar } from './lib/sync'
+import { verificarBanco, type SituacaoBanco } from './lib/versaoBanco'
 import AReceber from './pages/AReceber'
 import Cadastros from './pages/Cadastros'
 import Despesas from './pages/Despesas'
@@ -22,12 +24,19 @@ export default function App() {
   const cad = useCadastros()
   const qc = useQueryClient()
   const [erroCadastros, setErroCadastros] = useState<string | null>(null)
+  const [banco, setBanco] = useState<SituacaoBanco | null>(null)
+
+  // Protege a fila offline contra limpeza automática do navegador.
+  useEffect(() => {
+    void pedirArmazenamentoPersistente()
+  }, [])
 
   // Ao abrir com sessão e a cada volta da conexão: atualiza cadastros e envia a fila.
   useEffect(() => {
     if (!sessao) return
     const atualizar = () => {
       if (!navigator.onLine) return
+      verificarBanco().then(setBanco).catch(() => setBanco(null))
       atualizarCadastros()
         .then(() => setErroCadastros(null))
         .catch((e) => setErroCadastros(mensagemErro(e)))
@@ -66,7 +75,7 @@ export default function App() {
 
   return (
     <Routes>
-      <Route element={<Layout erroCadastros={erroCadastros} />}>
+      <Route element={<Layout erroCadastros={erroCadastros} banco={banco} />}>
         <Route index element={<Lancar />} />
         <Route path="despesas" element={<Despesas />} />
         <Route path="despesas/:id" element={<EditarDespesa />} />

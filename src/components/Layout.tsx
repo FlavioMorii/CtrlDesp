@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
+import type { SituacaoBanco } from '../lib/versaoBanco'
+import AtualizacaoApp from './AtualizacaoApp'
 import { useOnline } from '../lib/online'
 import { sincronizar, useContadorFila } from '../lib/sync'
 
@@ -11,7 +13,7 @@ const NAV = [
   { to: '/cadastros', rotulo: 'Cadastros', icone: '⚙' },
 ]
 
-export default function Layout({ erroCadastros }: { erroCadastros: string | null }) {
+export default function Layout({ erroCadastros, banco }: { erroCadastros: string | null; banco: SituacaoBanco | null }) {
   const online = useOnline()
   const { pendentes, erros } = useContadorFila()
   const [sincronizando, setSincronizando] = useState(false)
@@ -40,7 +42,20 @@ export default function Layout({ erroCadastros }: { erroCadastros: string | null
           <span className={sincronizando ? 'inline-block animate-spin' : ''}>⟳</span>
         </button>
       </header>
-      {erroCadastros && (
+      <AtualizacaoApp />
+      {banco && !banco.ok && (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
+          <strong>Banco desatualizado.</strong> No SQL Editor do Supabase, rode em ordem:{' '}
+          {banco.faltando.map((f, i) => (
+            <span key={f}>
+              {i > 0 && ', '}
+              <code className="rounded bg-red-100 px-1">supabase/migrations/{f}</code>
+            </span>
+          ))}
+          . Depois recarregue o app.
+        </div>
+      )}
+      {erroCadastros && !(banco && !banco.ok) && (
         <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">Não foi possível atualizar os cadastros: {erroCadastros}</div>
       )}
       <main className="flex-1 px-4 pb-24 pt-4">

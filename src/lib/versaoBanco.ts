@@ -1,0 +1,39 @@
+// Verifica se o banco do Supabase tem todas as migrations que esta versão do app espera.
+import { supabase } from './supabase'
+
+/** Número da última migration (supabase/migrations/000N_*.sql). Atualize junto com cada migration nova. */
+export const VERSAO_BANCO_ESPERADA = 7
+
+const MIGRATIONS: Record<number, string> = {
+  5: '0005_formas_pagamento.sql',
+  6: '0006_excluir_cadastros.sql',
+  7: '0007_versao_banco.sql',
+}
+
+export interface SituacaoBanco {
+  ok: boolean
+  /** Arquivos que faltam rodar, em ordem. */
+  faltando: string[]
+}
+
+const naoExiste = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === 'PGRST202' || e.code === 'PGRST205' || e.code === '42P01' || e.code === '42883' || /schema cache|does not exist/i.test(e.message ?? ''))
+
+/** Descobre a versão do banco. Antes da 0007 não existe `versao_banco()`, então sonda as anteriores. */
+export async function verificarBanco(): Promise<SituacaoBanco> {
+  let versao: number
+  const r = await supabase.rpc('versao_banco')
+  if (!r.error) versao = Number(r.data)
+  else if (!naoExiste(r.error)) throw r.error
+  else {
+    const formas = await supabase.from('formas_pagamento').select('id', { head: true, count: 'exact' })
+    if (naoExiste(formas.error)) versao = 4
+    else {
+      const uso = await supabase.rpc('uso_cadastros')
+      versao = naoExiste(uso.error) ? 5 : 6
+    }
+  }
+  const faltando: string[] = []
+  for (let v = versao + 1; v <= VERSAO_BANCO_ESPERADA; v++) faltando.push(MIGRATIONS[v] ?? `migration ${String(v).padStart(4, '0')}`)
+  return { ok: faltando.length === 0, faltando }
+}

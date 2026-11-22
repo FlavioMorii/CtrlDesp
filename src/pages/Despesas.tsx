@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
+import { useEstadoSessao } from '../lib/estadoSessao'
 import { buscarParcelasDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
 import { cartaoConfig } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
@@ -24,11 +25,12 @@ export default function Despesas() {
   const cad = useCadastros()
   const online = useOnline()
   const navigate = useNavigate()
-  const [mes, setMes] = useState(primeiroDiaDoMes(hojeISO()))
-  const [visao, setVisao] = useState<Visao>('competencia')
-  const [soma, setSoma] = useState<FiltroValor['soma']>('meus')
-  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS)
-  const [mostrarFiltros, setMostrarFiltros] = useState(false)
+  // Guardados na sessão: voltar da edição mantém mês, visão e filtros.
+  const [mes, setMes] = useEstadoSessao('despesas.mes', () => primeiroDiaDoMes(hojeISO()))
+  const [visao, setVisao] = useEstadoSessao<Visao>('despesas.visao', 'competencia')
+  const [soma, setSoma] = useEstadoSessao<FiltroValor['soma']>('despesas.soma', 'meus')
+  const [filtros, setFiltros] = useEstadoSessao<Filtros>('despesas.filtros', FILTROS_VAZIOS)
+  const [mostrarFiltros, setMostrarFiltros] = useEstadoSessao('despesas.mostrarFiltros', false)
 
   const q = useQuery({ queryKey: ['parcelas', visao, mes], queryFn: () => buscarParcelasDoMes(visao, mes) })
 
@@ -124,7 +126,12 @@ export default function Despesas() {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, -1))} aria-label="Mês anterior">‹</button>
-        <span className="font-semibold capitalize">{rotuloMesLongo(mes)}</span>
+        <span className="flex items-center gap-2">
+          <span className="font-semibold capitalize">{rotuloMesLongo(mes)}</span>
+          {mes !== primeiroDiaDoMes(hojeISO()) && (
+            <button className="chip chip-off py-0.5 text-xs" onClick={() => setMes(primeiroDiaDoMes(hojeISO()))}>Mês atual</button>
+          )}
+        </span>
         <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, 1))} aria-label="Próximo mês">›</button>
       </div>
 
