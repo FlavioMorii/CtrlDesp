@@ -64,6 +64,10 @@ const VAZIO: Cadastros = {
 
 const porNome = <T extends { nome: string }>(a: T, b: T) => a.nome.localeCompare(b.nome, 'pt-BR')
 
+/** "Outros" fica sempre por último entre grupos/subgrupos; os demais em ordem alfabética. */
+const ehOutros = (x: { nome: string }) => x.nome.trim().toLowerCase() === 'outros'
+const porNomeOutrosNoFim = <T extends { nome: string }>(a: T, b: T) => Number(ehOutros(a)) - Number(ehOutros(b)) || porNome(a, b)
+
 /** Cadastros a partir do cache local; atualiza sozinho quando o cache muda. */
 export function useCadastros(): Cadastros {
   return (
@@ -83,8 +87,8 @@ export function useCadastros(): Cadastros {
         lojas: (metas[2]?.valor as string[]) ?? [],
         formas: ordenarFormas(formas),
         contas: contas.sort(porNome),
-        grupos: grupos.sort(porNome),
-        subgrupos: subgrupos.sort(porNome),
+        grupos: grupos.sort(porNomeOutrosNoFim),
+        subgrupos: subgrupos.sort(porNomeOutrosNoFim),
         responsaveis: responsaveis.sort(porNome),
       }
     }) ?? VAZIO

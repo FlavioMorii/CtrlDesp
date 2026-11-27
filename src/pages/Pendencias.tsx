@@ -25,8 +25,8 @@ export default function Pendencias() {
     setMsg(r.semConexao ? 'Sem conexão: os itens continuam pendentes.' : `${r.enviados} enviado(s), ${r.erros} com erro.`)
   }
 
-  async function salvarEdicao(payload: PayloadDespesa) {
-    await enfileirar(payload)
+  async function salvarEdicao(payloads: PayloadDespesa[]) {
+    for (const payload of payloads) await enfileirar(payload)
     setEditando(null)
     await sincronizar()
   }

@@ -56,3 +56,13 @@ export function parsePercentual(texto: string): number | null {
   if (n < 0 || n > 100) return null
   return n
 }
+
+/**
+ * Ao sair do campo: um valor digitado só com inteiros ("250", "1.234") ganha ",00" ("250,00", "1234,00").
+ * Valores com centavos digitados ("12,5", "12,50") e textos inválidos são mantidos como estão.
+ */
+export function completarCentavos(texto: string): string {
+  const centavos = parseBRL(texto)
+  if (centavos === null || centavos % 100 !== 0 || texto.includes(',')) return texto
+  return centavosParaInput(centavos)
+}

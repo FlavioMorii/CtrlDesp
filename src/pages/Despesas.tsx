@@ -1,14 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { useEstadoSessao } from '../lib/estadoSessao'
 import { buscarParcelasDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
+import { contemTermos } from '../lib/busca'
 import { cartaoConfig } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
 import { useOnline } from '../lib/online'
 import { estaNaMargem, formatarData, formatarDiaMes, hojeISO, primeiroDiaDoMes, rotuloMesFatura, rotuloMesLongo } from '../lib/parcelas'
-import { mensagemErro } from '../lib/supabase'
+import { mensagemErro, supabase } from '../lib/supabase'
+import type { DespesaServidor } from '../lib/tipos'
 
 interface Filtros {
   responsavelId: string
@@ -17,14 +19,18 @@ interface Filtros {
   forma: string
   grupoId: string
   subgrupoId: string
+  loja: string
+  busca: string
   proximas: boolean
 }
-const FILTROS_VAZIOS: Filtros = { responsavelId: '', usuarioId: '', contaId: '', forma: '', grupoId: '', subgrupoId: '', proximas: false }
+const FILTROS_VAZIOS: Filtros = { responsavelId: '', usuarioId: '', contaId: '', forma: '', grupoId: '', subgrupoId: '', loja: '', busca: '', proximas: false }
 
 export default function Despesas() {
   const cad = useCadastros()
   const online = useOnline()
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const [erroExclusao, setErroExclusao] = useState<string | null>(null)
   // Guardados na sessão: voltar da edição mantém mês, visão e filtros.
   const [mes, setMes] = useEstadoSessao('despesas.mes', () => primeiroDiaDoMes(hojeISO()))
   const [visao, setVisao] = useEstadoSessao<Visao>('despesas.visao', 'competencia')
@@ -57,6 +63,8 @@ export default function Despesas() {
         (!filtros.forma || d(p).forma_pagamento_id === filtros.forma) &&
         (!filtros.grupoId || d(p).grupo_id === filtros.grupoId) &&
         (!filtros.subgrupoId || d(p).subgrupo_id === filtros.subgrupoId) &&
+        (!filtros.loja || d(p).loja === filtros.loja) &&
+        (!filtros.busca || contemTermos(d(p).descricao, filtros.busca)) &&
         (!filtros.responsavelId || p.parcela_rateios.some((r) => r.responsavel_id === filtros.responsavelId)) &&
         (!filtros.proximas || proxima(p)),
     )
@@ -83,6 +91,19 @@ export default function Despesas() {
   }, [linhas])
   const outros = linhas.filter((p) => !p.mes_fatura)
 
+  // Exclui a despesa inteira (todas as parcelas), com a mesma regra da tela de edição: exige conexão.
+  async function excluirDespesa(d: DespesaServidor) {
+    const titulo = d.loja || nomeSub(d.subgrupo_id)
+    if (!window.confirm(`Excluir "${titulo}" de ${formatarData(d.data)} (${formatarBRL(Number(d.valor_centavos))})? Todas as parcelas serão removidas.`)) return
+    setErroExclusao(null)
+    const { error } = await supabase.rpc('excluir_despesa', { p_id: d.id, p_atualizado_em: d.atualizado_em })
+    if (error) {
+      setErroExclusao(mensagemErro(error))
+      return
+    }
+    await qc.invalidateQueries({ queryKey: ['parcelas'] })
+  }
+
   const linha = (grupo: LinhaParcela[], chave: string) => {
     const p0 = grupo[0]
     const d = p0.despesa
@@ -91,7 +112,8 @@ export default function Despesas() {
     const terceiros = grupo.flatMap((p) => p.parcela_rateios).some((r) => tipos.get(r.responsavel_id) === 'terceiro')
     const parcelaTxt = d.qtd_parcelas > 1 ? (visao === 'competencia' ? `${d.qtd_parcelas}x` : `${p0.numero}/${d.qtd_parcelas}`) : ''
     return (
-      <button key={chave} onClick={() => navigate(`/despesas/${d.id}`)} className="flex w-full items-start gap-3 px-3 py-2 text-left hover:bg-slate-50">
+      <div key={chave} className="flex items-stretch">
+      <button onClick={() => navigate(`/despesas/${d.id}`)} className="flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left hover:bg-slate-50">
         <span className="w-11 shrink-0 pt-0.5 text-xs text-slate-500">{formatarDiaMes(d.data)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">
@@ -116,6 +138,17 @@ export default function Despesas() {
           )}
         </span>
       </button>
+        <button
+          type="button"
+          onClick={() => excluirDespesa(d)}
+          disabled={!online}
+          className="px-3 text-lg text-red-600 hover:bg-red-50 disabled:opacity-30"
+          title={online ? 'Excluir despesa' : 'Excluir exige conexão'}
+          aria-label="Excluir despesa"
+        >
+          🗑
+        </button>
+      </div>
     )
   }
 
@@ -150,6 +183,9 @@ export default function Despesas() {
             </button>
           ))}
         </div>
+        <button className="chip chip-off" onClick={() => navigate('/buscar')}>
+          Buscar no histórico
+        </button>
         <button className={`chip ${filtrosAtivos ? 'chip-on' : 'chip-off'}`} onClick={() => setMostrarFiltros((x) => !x)}>
           Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}
         </button>
@@ -183,6 +219,17 @@ export default function Despesas() {
             <option value="">Subgrupo: todos</option>
             {cad.subgrupos.filter((s) => s.grupo_id === filtros.grupoId).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
           </select>
+          <select className="campo" value={filtros.loja} onChange={(e) => set({ loja: e.target.value })}>
+            <option value="">Loja: todas</option>
+            {cad.lojas.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <input
+            className="campo sm:col-span-2"
+            placeholder="Buscar na descrição (ex.: ração gato)"
+            value={filtros.busca}
+            onChange={(e) => set({ busca: e.target.value })}
+            aria-label="Buscar na descrição"
+          />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={filtros.proximas} onChange={(e) => set({ proximas: e.target.checked })} />
             Próximas ao fechamento
@@ -199,6 +246,7 @@ export default function Despesas() {
         <span className="text-xl font-bold tabular-nums">{formatarBRL(total)}</span>
       </div>
 
+      {erroExclusao && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erroExclusao}</p>}
       {!online && <p className="text-sm text-slate-500">Sem conexão: a listagem precisa de internet.</p>}
       {q.isLoading && <p className="text-slate-500">Carregando…</p>}
       {q.error && <p className="text-red-700">{mensagemErro(q.error)}</p>}

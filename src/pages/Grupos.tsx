@@ -115,16 +115,26 @@ export default function Grupos() {
                     onExcluido={() => setAberto(null)} />
                 </div>
                 <ul className="divide-y divide-slate-100">
-                  {subs.map((s) => (
-                    <li key={s.id} className={`flex flex-wrap items-center justify-between gap-1 py-2 text-sm ${s.ativo ? '' : 'opacity-50'}`}>
-                      <span>{s.nome}{!s.ativo && ' (inativo)'}</span>
-                      <span className="flex flex-wrap items-center justify-end gap-1">
-                        <button className="rounded px-2 py-1 text-marca-700 hover:bg-marca-50" disabled={!online} onClick={() => renomear('subgrupos', s.id, s.nome)}>Renomear</button>
-                        <button className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100" disabled={!online} onClick={() => alternar('subgrupos', s.id, s.ativo)}>{s.ativo ? 'Desativar' : 'Reativar'}</button>
-                        <ExcluirCadastro tipo="subgrupo" id={s.id} nome={s.nome} usos={uso('subgrupo', s.id)} carregado={carregado} className="self-center" />
-                      </span>
-                    </li>
-                  ))}
+                  {subs.map((s) => {
+                    // "Outros" existe em todo grupo e não pode ser renomeado, desativado nem excluído.
+                    const obrigatorio = s.nome.trim().toLowerCase() === 'outros'
+                    return (
+                      <li key={s.id} className={`flex flex-wrap items-center justify-between gap-1 py-2 text-sm ${s.ativo ? '' : 'opacity-50'}`}>
+                        <span>
+                          {s.nome}
+                          {!s.ativo && ' (inativo)'}
+                          {obrigatorio && <span className="ml-1.5 text-xs text-slate-500">(obrigatório)</span>}
+                        </span>
+                        {!obrigatorio && (
+                          <span className="flex flex-wrap items-center justify-end gap-1">
+                            <button className="rounded px-2 py-1 text-marca-700 hover:bg-marca-50" disabled={!online} onClick={() => renomear('subgrupos', s.id, s.nome)}>Renomear</button>
+                            <button className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100" disabled={!online} onClick={() => alternar('subgrupos', s.id, s.ativo)}>{s.ativo ? 'Desativar' : 'Reativar'}</button>
+                            <ExcluirCadastro tipo="subgrupo" id={s.id} nome={s.nome} usos={uso('subgrupo', s.id)} carregado={carregado} className="self-center" />
+                          </span>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             )}

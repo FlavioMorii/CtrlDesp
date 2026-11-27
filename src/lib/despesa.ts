@@ -1,7 +1,7 @@
 // Modelo do formulário de despesa e conversão para o payload de `salvar_despesa`.
-import { parseBRL, parsePercentual } from './dinheiro'
+import { centavosParaInput, formatarBRL, parseBRL, parsePercentual } from './dinheiro'
 import { analisarFatura, gerarParcelas, hojeISO, type AnaliseFatura, type CartaoConfig, type DataISO } from './parcelas'
-import { calcularRateio, ratearParcelas, type EntradaDivisao } from './rateio'
+import { calcularRateio, percentualEmCentavos, ratearParcelas, type EntradaDivisao } from './rateio'
 import type { Conta, FormaPagamento, PayloadDespesa } from './tipos'
 
 export interface DivisaoForm {
@@ -15,6 +15,31 @@ export interface EscolhaFatura {
   mesFatura: DataISO | null
   /** True quando o usuário tocou numa opção. */
   confirmada: boolean
+}
+
+/**
+ * Parte de uma compra dividida por grupo/subgrupo. Cada parte vira uma despesa própria,
+ * com o seu valor, grupo, subgrupo e divisão; forma, conta, data, loja e parcelas são da compra.
+ */
+export interface ParteForm {
+  id: string
+  /** Valor digitado em reais ("valor") ou percentual do total ("percentual"). */
+  modo: 'valor' | 'percentual'
+  valorTexto: string
+  descricao: string
+  grupoId: string | null
+  subgrupoId: string | null
+  divisoes: DivisaoForm[]
+}
+
+/** Valor da parte em centavos, conforme o modo escolhido. Null se o texto for inválido. */
+export function centavosDaParte(p: ParteForm, totalCentavos: number | null): number | null {
+  if (p.modo === 'percentual') {
+    const pct = parsePercentual(p.valorTexto)
+    if (pct === null || !totalCentavos) return null
+    return percentualEmCentavos(totalCentavos, pct)
+  }
+  return parseBRL(p.valorTexto)
 }
 
 export interface FormDespesa {
@@ -32,6 +57,9 @@ export interface FormDespesa {
   fatura: EscolhaFatura
   responsavelPadraoId: string | null
   divisoes: DivisaoForm[]
+  /** Opcionais: só existem na tela de lançamento novo. */
+  dividirGrupos?: boolean
+  partes?: ParteForm[]
 }
 
 /** Cadastros de que as regras do formulário precisam. */
@@ -164,6 +192,56 @@ export function montarPayload(form: FormDespesa, ctx: CtxFormas): ResultadoPaylo
       parcelas: parcelas.map((p, i) => ({ ...p, rateios: matriz[i] })),
     },
   }
+}
+
+export type ResultadoPayloads = { ok: true; payloads: PayloadDespesa[] } | { ok: false; erro: string }
+
+/**
+ * Um lançamento, ou vários quando a compra é dividida por grupo/subgrupo (uma despesa por parte).
+ * As partes têm de somar exatamente o valor total da compra.
+ */
+export function montarPayloads(form: FormDespesa, ctx: CtxFormas): ResultadoPayloads {
+  if (!form.dividirGrupos) {
+    const r = montarPayload(form, ctx)
+    return r.ok ? { ok: true, payloads: [r.payload] } : r
+  }
+  const partes = form.partes ?? []
+  if (partes.length < 2) return { ok: false, erro: 'Divida a compra em pelo menos duas partes.' }
+  const total = parseBRL(form.valorTexto)
+  if (total === null || total <= 0) return { ok: false, erro: 'Informe o valor total da compra.' }
+
+  const valores: number[] = []
+  let soma = 0
+  for (const [i, p] of partes.entries()) {
+    const valor = centavosDaParte(p, total)
+    if (valor === null || valor <= 0) return { ok: false, erro: `Informe o valor da parte ${i + 1}.` }
+    valores.push(valor)
+    soma += valor
+  }
+  if (soma !== total) {
+    return { ok: false, erro: `As partes somam ${formatarBRL(soma)}, mas o total da compra é ${formatarBRL(total)}.` }
+  }
+
+  const payloads: PayloadDespesa[] = []
+  for (const [i, p] of partes.entries()) {
+    const r = montarPayload(
+      {
+        ...form,
+        dividirGrupos: false,
+        partes: undefined,
+        id: p.id,
+        valorTexto: centavosParaInput(valores[i]),
+        descricao: p.descricao,
+        grupoId: p.grupoId,
+        subgrupoId: p.subgrupoId,
+        divisoes: p.divisoes,
+      },
+      ctx,
+    )
+    if (!r.ok) return { ok: false, erro: `Parte ${i + 1}: ${r.erro}` }
+    payloads.push(r.payload)
+  }
+  return { ok: true, payloads }
 }
 
 /**

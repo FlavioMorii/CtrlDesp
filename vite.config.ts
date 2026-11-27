@@ -11,8 +11,8 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Despesas da Família',
-        short_name: 'Despesas',
+        name: 'ControleDespesas',
+        short_name: 'ControleDespesas',
         description: 'Controle de despesas familiar',
         lang: 'pt-BR',
         theme_color: '#1e3a8a',

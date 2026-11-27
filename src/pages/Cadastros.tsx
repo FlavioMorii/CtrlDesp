@@ -3,28 +3,16 @@ import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { appInstalado, ehIOS, pedirArmazenamentoPersistente, type SituacaoArmazenamento } from '../lib/armazenamento'
 import { useCadastros } from '../lib/cadastros'
-import { db, lerMeta, limparCache } from '../lib/localdb'
-import { supabase } from '../lib/supabase'
+import { lerMeta } from '../lib/localdb'
 
 export default function Cadastros() {
   const cad = useCadastros()
-  const [saindo, setSaindo] = useState(false)
   const atualizadoEm = useLiveQuery(() => lerMeta<string>('cadastros_em'))
   const [armazenamento, setArmazenamento] = useState<SituacaoArmazenamento | null>(null)
   useEffect(() => {
     void pedirArmazenamentoPersistente().then(setArmazenamento)
   }, [])
   const instalado = appInstalado()
-
-  async function sair() {
-    const n = await db.fila.count()
-    if (n > 0 && !window.confirm(`Há ${n} lançamento(s) ainda não enviado(s) neste aparelho. Ao sair, eles serão perdidos. Sair mesmo assim?`)) return
-    if (n === 0 && !window.confirm('Sair do app neste aparelho?')) return
-    setSaindo(true)
-    await supabase.auth.signOut()
-    await limparCache(true)
-    window.location.href = '/'
-  }
 
   const itens = [
     { to: '/formas', titulo: 'Formas de pagamento e contas', desc: 'Crédito, Pix, Débito… e as contas/cartões de cada uma' },
@@ -64,7 +52,6 @@ export default function Cadastros() {
       <div className="cartao space-y-2 text-sm text-slate-600">
         <p>Conectado como <strong>{cad.perfil?.nome}</strong>.</p>
         {atualizadoEm && <p>Cadastros atualizados em {new Date(atualizadoEm).toLocaleString('pt-BR')}.</p>}
-        <button className="btn-perigo" onClick={sair} disabled={saindo}>Sair</button>
       </div>
     </div>
   )

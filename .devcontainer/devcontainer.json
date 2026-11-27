@@ -8,6 +8,7 @@
 		"ghcr.io/devcontainers/features/node:1": { "version": "22" }
 	},
 	"forwardPorts": [5173],
+	"postCreateCommand": "mkdir -p ~/.claude && sudo chown -R vscode:vscode ~/.claude",
 
 	"customizations": {
 		"vscode": {

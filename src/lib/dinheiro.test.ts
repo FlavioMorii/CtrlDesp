@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centavosParaInput, formatarBRL, parseBRL, parsePercentual } from './dinheiro'
+import { centavosParaInput, completarCentavos, formatarBRL, parseBRL, parsePercentual } from './dinheiro'
 
 describe('formatarBRL', () => {
   it('formata com milhar e centavos', () => {
@@ -38,5 +38,20 @@ describe('parsePercentual', () => {
     expect(parsePercentual('33,5%')).toBe(33.5)
     expect(parsePercentual('101')).toBeNull()
     expect(parsePercentual('x')).toBeNull()
+  })
+})
+
+describe('completarCentavos', () => {
+  it('completa valores inteiros com ,00', () => {
+    expect(completarCentavos('250')).toBe('250,00')
+    expect(completarCentavos('1.234')).toBe('1234,00')
+    expect(completarCentavos('R$ 10')).toBe('10,00')
+  })
+  it('mantém valores com centavos ou inválidos', () => {
+    expect(completarCentavos('12,5')).toBe('12,5')
+    expect(completarCentavos('12,50')).toBe('12,50')
+    expect(completarCentavos('12.50')).toBe('12.50')
+    expect(completarCentavos('abc')).toBe('abc')
+    expect(completarCentavos('')).toBe('')
   })
 })

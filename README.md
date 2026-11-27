@@ -1,4 +1,4 @@
-# Despesas da Família
+# ControleDespesas
 
 PWA para lançar despesas no celular, controlar parcelas e faturas de cartão e separar a parte de terceiros.
 A especificação completa está em [docs/ESPECIFICACAO.md](docs/ESPECIFICACAO.md).
@@ -9,17 +9,25 @@ A especificação completa está em [docs/ESPECIFICACAO.md](docs/ESPECIFICACAO.m
 
 ```bash
 npm install
-npm test          # testes de parcelas, faturas, rateio e montagem do payload
-npm run dev       # http://localhost:5173 (também exposto na rede local)
-npm run build     # gera dist/ com service worker
-npm run icons     # regera os ícones PNG em public/
+npm test            # testes (dinheiro, parcelas/faturas, rateio, despesa e tipos)
+npm run test:watch  # mesmos testes, reexecutados a cada alteração
+npm run typecheck   # checagem de tipos TypeScript, sem gerar arquivos
+npm run dev         # http://localhost:5173 (também exposto na rede local)
+npm run build       # typecheck + gera dist/ com service worker
+npm run preview     # serve o dist/ gerado, para testar a versão de produção
+npm run icons       # gera os ícones PNG em public/ (requer python3)
 ```
+
+**Ambiente:** Node 22 (o `.devcontainer/devcontainer.json` já instala essa versão pela feature `ghcr.io/devcontainers/features/node`).
+
+**Telas:** Login · Despesas (lista e edição) · Lançar · Pendências · A receber · Cadastros, com Formas de pagamento e contas, Grupos e Responsáveis.
+As rotas estão em `src/App.tsx`.
 
 ## Configurar o Supabase (uma vez)
 
 1. Crie um projeto em <https://supabase.com>.
 2. No **SQL Editor**, rode, em ordem, os arquivos de `supabase/migrations/`:
-   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql` e `0008_siglas.sql`.
+   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql`, `0008_siglas.sql`, `0009_nomes_unicos_outros.sql` e `0010_busca_historico.sql`.
    Se faltar alguma, o app mostra no topo um aviso vermelho dizendo qual arquivo rodar.
    (Com a Supabase CLI: `supabase link` e depois `supabase db push`.)
 3. Em **Authentication → Users → Add user**, crie os 2 ou 3 usuários (e-mail e senha, com "Auto Confirm User").
@@ -59,14 +67,30 @@ Windows → abrir no navegador (Edge/Chrome também permitem instalar).
 
 | Caminho | Conteúdo |
 |---|---|
+| `src/pages/` | uma tela por arquivo (Login, Lançar, Despesas, EditarDespesa, Pendencias, AReceber, Cadastros, FormasPagamento, Grupos, Responsaveis) |
+| `src/components/` | componentes compartilhados: `Layout`, `DespesaForm`, `DividirDespesa`, `CampoNomeSigla`, `PrimeiraParcela`, `ExcluirCadastro`, `AtualizacaoApp` (aviso de nova versão) |
 | `src/lib/dinheiro.ts` | centavos ↔ texto em R$ |
 | `src/lib/parcelas.ts` | divisão em parcelas, cálculo da fatura (função `calcularFatura`), vencimento, margem de fechamento |
 | `src/lib/rateio.ts` | divisão por valor/% e distribuição exata por parcela |
 | `src/lib/despesa.ts` | modelo do formulário e montagem do payload enviado ao banco |
+| `src/lib/tipos.ts` | tipos do domínio (forma de pagamento, conta, responsável, grupo) e ordenação das formas |
 | `src/lib/localdb.ts` | Dexie: cache dos cadastros e fila de lançamentos |
+| `src/lib/armazenamento.ts` | pede ao navegador que não apague os dados locais (IndexedDB) |
+| `src/lib/prefs.ts` | preferências por aparelho (última forma e última conta usadas) |
 | `src/lib/sync.ts` | envio da fila, status `pendente`/`erro`, contadores |
+| `src/lib/online.ts` | hook `useOnline`, usado para bloquear ações que exigem conexão |
 | `src/lib/consultas.ts` | consultas de listagem, edição e "a receber" |
-| `supabase/migrations/` | tabelas, RLS, `salvar_despesa`/`excluir_despesa`, views `v_meus_gastos`, `v_faturas`, `v_a_receber`; a `0005` transforma as formas de pagamento em cadastro, com as contas como filhas |
+| `src/lib/cadastros.ts` | baixa os cadastros do Supabase para o cache local e expõe os hooks de leitura |
+| `src/lib/auth.tsx` | sessão e login com Supabase Auth |
+| `src/lib/estadoSessao.ts` | hook parecido com `useState`, mas guardado em `sessionStorage`: a tela mantém o estado ao voltar |
+| `src/lib/supabase.ts` | cliente Supabase, configurado pelas variáveis `VITE_*` |
+| `src/lib/versaoBanco.ts` | confere se o banco tem todas as migrations que o app espera |
+| `src/lib/uuid.ts` | geração de UUIDs no aparelho (para a fila offline) |
+| `supabase/migrations/` | tabelas, RLS, `salvar_despesa`/`excluir_despesa`, views `v_meus_gastos`, `v_faturas`, `v_a_receber`; a `0005` transforma as formas de pagamento em cadastro, com as contas como filhas; a `0008` adiciona siglas |
+| `supabase/seed.sql` | família, usuários e cadastros iniciais (editar antes de rodar) |
+| `docs/ESPECIFICACAO.md` | especificação funcional e decisões de arquitetura |
+| `scripts/gerar_icones.py` | gera os ícones do PWA sem dependências externas |
+| `vite.config.ts` | configuração do Vite, do PWA (manifest e service worker) e do Vitest |
 
 ### Regras importantes
 
@@ -74,6 +98,7 @@ Windows → abrir no navegador (Edge/Chrome também permitem instalar).
   `VERSAO_BANCO_ESPERADA` em `src/lib/versaoBanco.ts` (e o mapa de arquivos ali). Assim o app avisa quando o banco está atrasado.
 - **Atualizações do app** não recarregam a página sozinhas: aparece "Nova versão disponível — Atualizar".
 
+- **Nomes únicos** nos cadastros (grupo na família; subgrupo no grupo; forma na família; conta na forma; responsável na família), sem diferenciar maiúsculas nem espaços nas pontas. Cada grupo tem sempre um subgrupo **Outros**, criado automaticamente, que não pode ser renomeado, desativado nem excluído; nas listas ele fica por último.
 - Valores sempre em **centavos inteiros**. A sobra da divisão vai para a 1ª parcela.
 - A regra de fechamento/vencimento fica só em `src/lib/parcelas.ts` (`calcularFatura` / `datasDaFatura`).
 - Todo lançamento novo vai **primeiro para a fila local** (UUID gerado no aparelho) e depois é enviado.

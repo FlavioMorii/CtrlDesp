@@ -62,17 +62,20 @@ export default function Lancar() {
     return () => clearTimeout(t)
   }, [aviso])
 
-  async function salvar(payload: PayloadDespesa) {
-    // Sempre grava localmente primeiro (§8.2) e depois tenta enviar.
-    await enfileirar(payload)
-    lembrarEscolha(payload.forma_pagamento_id, payload.conta_id)
+  async function salvar(payloads: PayloadDespesa[]) {
+    // Sempre grava localmente primeiro (§8.2) e depois tenta enviar. Compra dividida = uma despesa por parte.
+    for (const payload of payloads) await enfileirar(payload)
+    const primeiro = payloads[0]
+    lembrarEscolha(primeiro.forma_pagamento_id, primeiro.conta_id)
     // Mantém forma, conta e data para lançar vários comprovantes seguidos.
-    trocarForm(novoForm(cad.formas, cad.contas, cad.perfil?.responsavel_padrao_id ?? null, payload.forma_pagamento_id, payload.conta_id, payload.data))
+    trocarForm(novoForm(cad.formas, cad.contas, cad.perfil?.responsavel_padrao_id ?? null, primeiro.forma_pagamento_id, primeiro.conta_id, primeiro.data))
     await sincronizar()
-    const item = await statusItem(payload.id)
-    if (!item) setAviso({ tipo: 'ok', texto: 'Salvo' })
-    else if (item.status === 'erro') setAviso({ tipo: 'erro', texto: `Não foi aceito pelo servidor: ${item.erro}` })
-    else setAviso({ tipo: 'offline', texto: 'Salvo offline' })
+    const itens = await Promise.all(payloads.map((p) => statusItem(p.id)))
+    const comErro = itens.find((i) => i?.status === 'erro')
+    const sufixo = payloads.length > 1 ? ` (${payloads.length} partes)` : ''
+    if (comErro) setAviso({ tipo: 'erro', texto: `Não foi aceito pelo servidor: ${comErro.erro}` })
+    else if (itens.some(Boolean)) setAviso({ tipo: 'offline', texto: `Salvo offline${sufixo}` })
+    else setAviso({ tipo: 'ok', texto: `Salvo${sufixo}` })
   }
 
   if (!cad.perfil) return <p className="text-slate-500">Carregando cadastros…</p>
@@ -95,7 +98,7 @@ export default function Lancar() {
           {aviso.tipo === 'erro' && <Link to="/pendencias" className="ml-2 underline">ver</Link>}
         </div>
       )}
-      <DespesaForm key={form.id} inicial={form} textoSalvar="Salvar" onSalvar={salvar} autoFoco onAlterado={() => (alterado.current = true)} />
+      <DespesaForm key={form.id} inicial={form} textoSalvar="Salvar" onSalvar={salvar} autoFoco onAlterado={() => (alterado.current = true)} podeDividirGrupos />
     </div>
   )
 }

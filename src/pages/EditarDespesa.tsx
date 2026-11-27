@@ -34,8 +34,9 @@ export default function EditarDespesa() {
     ? `Esta despesa tem ${d.recebidos} parte(s) de terceiros já marcada(s) como recebida(s). As marcações são mantidas quando a parcela e o responsável continuam os mesmos. Deseja continuar?`
     : null
 
-  async function salvar(payload: PayloadDespesa) {
-    await enviarDespesa(payload)
+  async function salvar(payloads: PayloadDespesa[]) {
+    // Edição nunca divide a compra: sempre chega um único payload.
+    for (const payload of payloads) await enviarDespesa(payload)
     await qc.invalidateQueries()
     voltar()
   }

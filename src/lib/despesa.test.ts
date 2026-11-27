@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contasParaForma, formVazio, montarPayload, payloadParaForm, precisaConfirmarFatura, type CtxFormas } from './despesa'
+import { contasParaForma, formVazio, montarPayload, montarPayloads, payloadParaForm, precisaConfirmarFatura, type CtxFormas, type ParteForm } from './despesa'
 import type { Conta, FormaPagamento } from './tipos'
 
 const forma = (id: string, tipo: FormaPagamento['tipo'], exige_conta = true): FormaPagamento => ({ id, familia_id: 'f', nome: id, tipo, exige_conta, ordem: 0, ativo: true })
@@ -90,5 +90,75 @@ describe('montarPayload', () => {
     if (!r2.ok) throw new Error(r2.erro)
     expect(r2.payload.rateios).toEqual(r.payload.rateios)
     expect(r2.payload.parcelas).toEqual(r.payload.parcelas)
+  })
+})
+
+describe('montarPayloads (compra dividida por grupo)', () => {
+  const compraPix = () => ({ ...formVazio('compra', 'pix', 'bb-pix', 'eu'), data: '2026-11-20', valorTexto: '100,00' })
+  const parte = (id: string, valorTexto: string, grupoId: string, subgrupoId: string | null, extra: Partial<ParteForm> = {}): ParteForm => ({ id, modo: 'valor', valorTexto, descricao: '', grupoId, subgrupoId, divisoes: [], ...extra })
+
+  it('uma despesa por parte, cada uma com grupo e subgrupo próprios', () => {
+    const r = montarPayloads({ ...compraPix(), dividirGrupos: true, partes: [parte('p1', '60,00', 'g1', 's1'), parte('p2', '40,00', 'g2', 's2')] }, ctx)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payloads.map((p) => [p.id, p.valor_centavos, p.grupo_id, p.subgrupo_id])).toEqual([
+      ['p1', 6000, 'g1', 's1'],
+      ['p2', 4000, 'g2', 's2'],
+    ])
+  })
+
+  it('as partes precisam somar exatamente o total', () => {
+    const r = montarPayloads({ ...compraPix(), dividirGrupos: true, partes: [parte('p1', '60,00', 'g1', 's1'), parte('p2', '30,00', 'g2', 's2')] }, ctx)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.erro).toContain('somam')
+  })
+
+  it('exige pelo menos duas partes', () => {
+    const r = montarPayloads({ ...compraPix(), dividirGrupos: true, partes: [parte('p1', '100,00', 'g1', 's1')] }, ctx)
+    expect(r.ok).toBe(false)
+  })
+
+  it('erro numa parte aponta qual é', () => {
+    const r = montarPayloads({ ...compraPix(), dividirGrupos: true, partes: [parte('p1', '60,00', 'g1', 's1'), parte('p2', '40,00', 'g2', null)] }, ctx)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.erro).toMatch(/^Parte 2:/)
+  })
+
+  it('sem divisão por grupo, continua gerando um payload só', () => {
+    const r = montarPayloads({ ...compraPix(), grupoId: 'g1', subgrupoId: 's1' }, ctx)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payloads).toHaveLength(1)
+  })
+})
+
+describe('montarPayloads: partes por percentual e descrição própria', () => {
+  const compra = () => ({ ...formVazio('compra', 'pix', 'bb-pix', 'eu'), data: '2026-11-20', valorTexto: '100,00' })
+  const parte = (id: string, valorTexto: string, grupoId: string, subgrupoId: string | null, extra: Partial<ParteForm> = {}): ParteForm => ({
+    id, modo: 'valor', valorTexto, descricao: '', grupoId, subgrupoId, divisoes: [], ...extra,
+  })
+
+  it('aceita percentual em uma parte e valor em outra', () => {
+    const r = montarPayloads({ ...compra(), dividirGrupos: true, partes: [
+      parte('p1', '75', 'g1', 's1', { modo: 'percentual', descricao: 'ração' }),
+      parte('p2', '25,00', 'g2', 's2', { descricao: 'pet shop' }),
+    ] }, ctx)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payloads.map((p) => [p.valor_centavos, p.descricao])).toEqual([[7500, 'ração'], [2500, 'pet shop']])
+  })
+
+  it('percentuais que não fecham o total são recusados', () => {
+    const r = montarPayloads({ ...compra(), dividirGrupos: true, partes: [
+      parte('p1', '60', 'g1', 's1', { modo: 'percentual' }),
+      parte('p2', '30', 'g2', 's2', { modo: 'percentual' }),
+    ] }, ctx)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.erro).toContain('somam')
+  })
+
+  it('percentual acima de 100 é recusado', () => {
+    const r = montarPayloads({ ...compra(), dividirGrupos: true, partes: [
+      parte('p1', '120', 'g1', 's1', { modo: 'percentual' }),
+      parte('p2', '', 'g2', 's2'),
+    ] }, ctx)
+    expect(r.ok).toBe(false)
   })
 })

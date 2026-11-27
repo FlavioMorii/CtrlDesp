@@ -1,26 +1,31 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useCadastros } from '../lib/cadastros'
-import { parseBRL } from '../lib/dinheiro'
+import { completarCentavos, parseBRL } from '../lib/dinheiro'
 import {
   analiseDoForm,
   cartaoConfig,
   contasParaForma,
   formaDe,
-  montarPayload,
+  montarPayloads,
   precisaConfirmarFatura,
+  type DivisaoForm,
   type FormDespesa,
+  type ParteForm,
 } from '../lib/despesa'
 import { definirExibirSiglas, exibirSiglas, ultimaConta } from '../lib/prefs'
 import { mensagemErro } from '../lib/supabase'
 import { hojeISO } from '../lib/parcelas'
+import { novoUUID } from '../lib/uuid'
 import { rotulo, type PayloadDespesa } from '../lib/tipos'
 import DividirDespesa from './DividirDespesa'
+import PartesGrupo from './PartesGrupo'
 import PrimeiraParcela from './PrimeiraParcela'
 
 interface Props {
   inicial: FormDespesa
   textoSalvar: string
-  onSalvar: (payload: PayloadDespesa, form: FormDespesa) => Promise<void>
+  /** Recebe um payload por despesa: uma só, ou várias quando a compra é dividida por grupo. */
+  onSalvar: (payloads: PayloadDespesa[], form: FormDespesa) => Promise<void>
   /** Se informado, pede confirmação antes de salvar (ex.: partes já recebidas). */
   avisoAntesDeSalvar?: string | null
   desabilitado?: string | null
@@ -28,9 +33,11 @@ interface Props {
   rodape?: React.ReactNode
   /** Chamado na primeira alteração feita pelo usuário. */
   onAlterado?: () => void
+  /** Permite dividir a compra por grupo/subgrupo (só em lançamento novo). */
+  podeDividirGrupos?: boolean
 }
 
-export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado }: Props) {
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos }: Props) {
   const cad = useCadastros()
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
@@ -59,7 +66,8 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
   const contas = contasParaForma(cad.contas, f.formaId, inicial.contaId)
   const grupos = cad.grupos.filter((g) => g.ativo || g.id === inicial.grupoId)
   const subgrupos = cad.subgrupos.filter((s) => s.grupo_id === f.grupoId && (s.ativo || s.id === inicial.subgrupoId))
-  const responsaveis = cad.responsaveis.filter((r) => r.ativo || r.id === f.responsavelPadraoId || f.divisoes.some((d) => d.responsavelId === r.id))
+  const usadoNasDivisoes = (id: string) => f.divisoes.some((d) => d.responsavelId === id) || (f.partes ?? []).some((p) => p.divisoes.some((d) => d.responsavelId === id))
+  const responsaveis = cad.responsaveis.filter((r) => r.ativo || r.id === f.responsavelPadraoId || usadoNasDivisoes(r.id))
   const conta = cad.contas.find((c) => c.id === f.contaId)
   // A chave Nomes/Siglas só aparece se algum item tiver sigla cadastrada.
   const temSiglas = [...cad.formas, ...cad.contas, ...cad.grupos].some((x) => x.sigla)
@@ -88,9 +96,29 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
     set({ grupoId, subgrupoId: subs.length === 1 ? subs[0].id : null })
   }
 
+  // Liga/desliga a divisão por grupo. Ao ligar, a 1ª parte herda o grupo e a divisão atuais.
+  function alternarDividirGrupos() {
+    if (f.dividirGrupos) {
+      set({ dividirGrupos: false, partes: [] })
+      return
+    }
+    const primeira: ParteForm = { id: novoUUID(), modo: 'valor', valorTexto: '', descricao: f.descricao, grupoId: f.grupoId, subgrupoId: f.subgrupoId, divisoes: f.divisoes }
+    const segunda: ParteForm = { id: novoUUID(), modo: 'valor', valorTexto: '', descricao: '', grupoId: null, subgrupoId: null, divisoes: [] }
+    set({ dividirGrupos: true, partes: [primeira, segunda] })
+  }
+
+  // Trocar o responsável padrão vale para a compra inteira; tira dos rateios quem virou o padrão.
+  function trocarPadrao(id: string) {
+    set({
+      responsavelPadraoId: id,
+      divisoes: f.divisoes.filter((d) => d.responsavelId !== id),
+      partes: f.partes?.map((p) => ({ ...p, divisoes: p.divisoes.filter((d: DivisaoForm) => d.responsavelId !== id) })),
+    })
+  }
+
   async function enviar(e: FormEvent) {
     e.preventDefault()
-    const r = montarPayload(f, ctx)
+    const r = montarPayloads(f, ctx)
     if (!r.ok) {
       setErro(r.erro)
       return
@@ -98,7 +126,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
     if (avisoAntesDeSalvar && !window.confirm(avisoAntesDeSalvar)) return
     setSalvando(true)
     try {
-      await onSalvar(r.payload, f)
+      await onSalvar(r.payloads, f)
     } catch (err) {
       setErro(mensagemErro(err))
     } finally {
@@ -126,6 +154,10 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
               className="w-full bg-transparent px-2 py-2 text-2xl font-semibold outline-none"
               value={f.valorTexto}
               onChange={(e) => set({ valorTexto: e.target.value })}
+              onBlur={() => {
+                const c = completarCentavos(f.valorTexto)
+                if (c !== f.valorTexto) set({ valorTexto: c })
+              }}
             />
           </div>
         </div>
@@ -208,6 +240,38 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
         </div>
       )}
 
+      {/* A loja é a mesma para todo o lançamento, por isso fica antes dos grupos. */}
+      <div>
+        <label className="rotulo" htmlFor="loja">Loja (opcional)</label>
+        <input id="loja" list="lojas" className="campo" autoComplete="off" value={f.loja} onChange={(e) => set({ loja: e.target.value })} />
+        <datalist id="lojas">
+          {cad.lojas.map((l) => (
+            <option key={l} value={l} />
+          ))}
+        </datalist>
+      </div>
+
+      {podeDividirGrupos && !inicial.atualizadoEmEsperado && (
+        <div className="-mt-2 text-right">
+          <button type="button" className="text-sm text-marca-700 underline" onClick={alternarDividirGrupos}>
+            {f.dividirGrupos ? 'Não dividir por grupo' : 'Dividir por grupo/subgrupo'}
+          </button>
+        </div>
+      )}
+
+      {f.dividirGrupos ? (
+        <PartesGrupo
+          totalCentavos={valorCentavos}
+          partes={f.partes ?? []}
+          onChange={(partes) => set({ partes })}
+          grupos={cad.grupos.filter((g) => g.ativo)}
+          subgrupos={cad.subgrupos}
+          responsaveis={responsaveis}
+          padraoId={f.responsavelPadraoId}
+          onPadrao={trocarPadrao}
+        />
+      ) : (
+      <>
       <div>
         <span className="rotulo">Grupo</span>
         <div className="flex flex-wrap gap-2">
@@ -231,31 +295,27 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
           </div>
         </div>
       )}
+      </>
+      )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="rotulo" htmlFor="loja">Loja (opcional)</label>
-          <input id="loja" list="lojas" className="campo" autoComplete="off" value={f.loja} onChange={(e) => set({ loja: e.target.value })} />
-          <datalist id="lojas">
-            {cad.lojas.map((l) => (
-              <option key={l} value={l} />
-            ))}
-          </datalist>
-        </div>
+      {/* Com a divisão por grupo, a descrição é de cada parte (ver PartesGrupo). */}
+      {!f.dividirGrupos && (
         <div>
           <label className="rotulo" htmlFor="descricao">Descrição (opcional)</label>
           <input id="descricao" className="campo" value={f.descricao} onChange={(e) => set({ descricao: e.target.value })} />
         </div>
-      </div>
+      )}
 
-      <DividirDespesa
-        totalCentavos={valorCentavos}
-        responsaveis={responsaveis}
-        padraoId={f.responsavelPadraoId}
-        onPadrao={(id) => set({ responsavelPadraoId: id, divisoes: f.divisoes.filter((d) => d.responsavelId !== id) })}
-        divisoes={f.divisoes}
-        onChange={(divisoes) => set({ divisoes })}
-      />
+      {!f.dividirGrupos && (
+        <DividirDespesa
+          totalCentavos={valorCentavos}
+          responsaveis={responsaveis}
+          padraoId={f.responsavelPadraoId}
+          onPadrao={trocarPadrao}
+          divisoes={f.divisoes}
+          onChange={(divisoes) => set({ divisoes })}
+        />
+      )}
 
       {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</p>}
       {desabilitado && <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">{desabilitado}</p>}

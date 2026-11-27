@@ -1,4 +1,5 @@
 import { parseISO, somarMeses, toISO, ultimoDiaDoMes, type DataISO } from './parcelas'
+import { normalizarTexto } from './busca'
 import { supabase } from './supabase'
 import type { DespesaServidor, PayloadDespesa, Responsavel } from './tipos'
 
@@ -134,4 +135,29 @@ export async function buscarAReceber(incluirRecebidos: boolean): Promise<ItemARe
 export async function marcarRecebido(responsavelId: string, parcelaIds: string[], data: DataISO | null) {
   const { error } = await supabase.from('parcela_rateios').update({ recebido_em: data }).eq('responsavel_id', responsavelId).in('parcela_id', parcelaIds)
   if (error) throw error
+}
+
+export interface DespesaBuscada {
+  id: string
+  data: DataISO
+  valor_centavos: number
+  loja: string | null
+  descricao: string | null
+  qtd_parcelas: number
+  forma_pagamento_id: string
+  conta_id: string | null
+  grupo_id: string
+  subgrupo_id: string
+  atualizado_em: string
+}
+
+/** Limite de resultados devolvido pelo banco (ver buscar_despesas, migration 0010). */
+export const LIMITE_BUSCA = 200
+
+/** Busca em todo o histórico (ou no período informado) por termos na loja e na descrição. */
+export async function buscarHistorico(termo: string, ini: DataISO | null, fim: DataISO | null): Promise<DespesaBuscada[]> {
+  const termos = normalizarTexto(termo).split(' ').filter(Boolean)
+  const { data, error } = await supabase.rpc('buscar_despesas', { p_termos: termos, p_ini: ini, p_fim: fim, p_limite: LIMITE_BUSCA })
+  if (error) throw error
+  return (data as DespesaBuscada[]).map((d) => ({ ...d, valor_centavos: Number(d.valor_centavos) }))
 }

@@ -1,6 +1,6 @@
 # Especificação: App de Controle de Despesas Familiar
 
-**Versão:** 1.1 (22/11/2026) — formas de pagamento passam a ser cadastro, com as contas como cadastro filho (§3.2, §3.3, §9).
+**Versão:** 1.2 (25/11/2026) — nomes únicos nos cadastros e subgrupo "Outros" obrigatório (§3.4); divisão da compra por grupo/subgrupo (§4); busca no histórico (§7.1). Histórico completo no §15.
 **Status:** MVP implementado.
 **Público deste documento:** o dono do projeto e qualquer desenvolvedor ou IA que vá implementar o app. O documento é autocontido: não depende do histórico da conversa.
 
@@ -90,6 +90,8 @@ Representam onde o dinheiro sai. **Cada conta pertence a uma única forma de pag
 - Dois níveis: **Grupo** › **Subgrupo**. Ex.: Alimentação › Mercado; Transporte › Combustível.
 - O grupo pode ter uma **sigla** opcional de até 3 caracteres (ex.: "ALI").
 - Ambos são obrigatórios na despesa, e o subgrupo é filtrado pelo grupo.
+- **Nomes únicos:** não existem dois grupos com o mesmo nome na família, nem dois subgrupos com o mesmo nome no grupo. A comparação ignora maiúsculas e espaços nas pontas. O mesmo vale para formas de pagamento (na família), contas (na forma) e responsáveis (na família).
+- **"Outros" obrigatório:** todo grupo tem um subgrupo "Outros", criado automaticamente. Ele não pode ser renomeado, desativado nem excluído enquanto o grupo existir (excluir o grupo inteiro é permitido). Nas listas e nas opções de lançamento, "Outros" aparece sempre por último.
 - O sistema começa com uma lista inicial editável, carregada pelo seed:
   - Alimentação: Mercado, Restaurante, Delivery, Padaria
   - Moradia: Aluguel/Condomínio, Energia, Água, Internet, Manutenção
@@ -123,16 +125,27 @@ A tela inicial do app tem foco em **rapidez**, com a meta de menos de 5 segundos
 | Valor | Sim | Teclado numérico abre automaticamente |
 | Forma de pagamento | Sim | Pré-selecionada com a última usada |
 | Conta | Se a forma exigir (§3.2) | Só as contas da forma (§3.3); pré-selecionada com a última usada para aquela forma |
+| Loja | Não | Mesma para toda a compra. Autocomplete com as lojas já usadas. Fica antes dos grupos |
 | Grupo | Sim | |
 | Subgrupo | Sim | Filtrado pelo grupo |
 | Nº de parcelas | Só em formas de crédito | Padrão: 1 |
 | 1ª parcela (fatura) | Só em formas de crédito | Calculada automaticamente, com alerta perto do fechamento (§5.3) |
-| Loja | Não | Autocomplete com as lojas já usadas |
-| Descrição | Não | Texto livre |
+| Descrição | Não | Texto livre. Numa compra dividida por grupo, cada parte tem a sua |
 | Dividir | Não | Seção expansível (§6) |
+| Dividir por grupo/subgrupo | Não | Só em lançamento novo (§4.1) |
+
+- **Valor com centavos:** ao sair do campo, um valor só com inteiros ganha ",00" ("250" vira "250,00"). Enquanto se digita, nada muda.
 
 - **Nomes ou siglas:** uma chave "Nomes | Siglas" no lançamento troca o texto dos botões de forma, conta e grupo. Itens sem sigla mostram o nome. A escolha fica salva no aparelho, e a chave só aparece se algum item tiver sigla.
 - Depois de salvar, o formulário é limpo (mantendo forma e conta) e mostra o aviso "Salvo" ou "Salvo offline".
+
+### 4.1 Dividir a compra por grupo/subgrupo
+- Útil quando uma compra mistura grupos diferentes (ex.: mercado com um item de limpeza).
+- Ao ligar a opção, a compra vira partes. Cada parte tem valor (em R$ ou em % do total), grupo, subgrupo, descrição e divisão com responsáveis (§6) próprios.
+- As partes precisam somar exatamente o valor total. O saldo que falta aparece em R$ e em %, e ao entrar numa parte vazia ela já vem com o saldo.
+- Forma de pagamento, conta, data, loja e parcelas são da compra e valem para todas as partes.
+- Cada parte é salva como uma despesa separada (o banco não guarda o vínculo entre elas). Editar ou excluir uma parte não afeta as outras.
+- Só existe no lançamento novo. Na edição e em Pendências, a despesa continua sendo uma só.
 
 ---
 
@@ -208,9 +221,17 @@ O fechamento real costuma variar 1 ou 2 dias de um mês para outro, então o cá
 - Lista de despesas por mês com alternância:
   - **Competência:** pela data da compra;
   - **Desembolso:** pela data de pagamento, agrupado por fatura no caso do cartão.
-- **Filtros:** responsável, quem lançou, conta, forma, grupo/subgrupo e "próximas ao fechamento".
+- **Filtros:** responsável, quem lançou, conta, forma, grupo/subgrupo, loja, "próximas ao fechamento" e busca por palavras na descrição.
+- **Excluir** uma despesa direto na linha da listagem (exige conexão, pede confirmação e remove todas as parcelas).
 - O total do período aparece de acordo com a visão escolhida ("Meus gastos" ou valor cheio).
 - Editar ou excluir uma despesa (**apenas online**) recalcula as parcelas e os rateios. Partes de terceiros já marcadas como recebidas geram um aviso antes de alterar.
+
+### 7.1 Busca no histórico
+- Tela **Buscar no histórico** (botão na listagem de despesas, rota `/buscar`).
+- Busca palavras na **loja** e na **descrição**, em todos os anos ou num período opcional (De/Até). Todas as palavras precisam aparecer, em qualquer ordem, sem diferenciar maiúsculas nem acentos.
+- Resultado: uma linha por compra, da mais recente para a mais antiga, com a primeira e a última vez em que aparece e o total. Toque numa compra para editar.
+- Limite de 200 resultados (os mais recentes). A busca exige conexão.
+- Implementada no banco pela função `buscar_despesas` (migration 0010).
 
 ---
 
@@ -360,3 +381,10 @@ vite.config.ts                     -- PWA (manifest, ícones, service worker)
 - **Margem de alerta** padrão de 3 dias.
 - Lista inicial de grupos e subgrupos (§3.4).
 
+---
+
+## 15. Histórico de versões
+
+- **1.0 / MVP:** lançamento com fila offline, parcelas e faturas, divisão com terceiros, listagem, edição e cadastros.
+- **1.1:** formas de pagamento viram cadastro, com as contas como cadastro filho (migration 0005). Siglas em formas, contas e grupos (0008).
+- **1.2:** nomes únicos e subgrupo "Outros" obrigatório (0009); divisão por grupo/subgrupo com percentual e descrição por parte; excluir na listagem; filtros por loja e por descrição; busca no histórico (0010); ",00" automático nos valores; botão Sair no cabeçalho.

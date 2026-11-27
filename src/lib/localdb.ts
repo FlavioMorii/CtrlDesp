@@ -28,7 +28,7 @@ class BancoLocal extends Dexie {
   fila!: Table<ItemFila, string>
 
   constructor() {
-    super('despesas-familia')
+    super('ControleDespesas')
     this.version(1).stores({
       contas: 'id',
       grupos: 'id',

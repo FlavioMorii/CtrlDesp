@@ -6,7 +6,8 @@ const chave = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const supabaseConfigurado = Boolean(url && chave)
 
 export const supabase = createClient(url || 'http://localhost', chave || 'sem-chave', {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  // detectSessionInUrl: lê o token do link de recuperação de senha que chega no e-mail.
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 })
 
 /**
@@ -36,6 +37,14 @@ export function mensagemErro(erro: unknown): string {
   if (/jwt expired|invalid jwt|refresh token/i.test(msg)) return 'Sua sessão expirou. Saia e entre novamente.'
   if (/permission denied/i.test(msg)) return 'Sem permissão para esta operação. Verifique se todas as migrations foram aplicadas.'
   if (/sigla_check/i.test(msg)) return 'A sigla deve ter de 1 a 3 caracteres.'
+  if (/duplicate key value violates unique constraint/i.test(msg)) {
+    if (/subgrupos_nome_unico/.test(msg)) return 'Já existe um subgrupo com este nome neste grupo.'
+    if (/grupos_nome_unico/.test(msg)) return 'Já existe um grupo com este nome.'
+    if (/formas_nome_unico/.test(msg)) return 'Já existe uma forma de pagamento com este nome.'
+    if (/contas_nome_unico/.test(msg)) return 'Já existe uma conta com este nome nesta forma de pagamento.'
+    if (/responsaveis_nome_unico/.test(msg)) return 'Já existe um responsável com este nome.'
+    return 'Já existe um cadastro com este nome.'
+  }
   if (/violates foreign key/i.test(msg)) return 'Este item está sendo usado em outro registro e não pode ser removido.'
   return msg
 }

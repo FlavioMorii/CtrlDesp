@@ -15,12 +15,14 @@ import EditarDespesa from './pages/EditarDespesa'
 import FormasPagamento from './pages/FormasPagamento'
 import Grupos from './pages/Grupos'
 import Lancar from './pages/Lancar'
+import Buscar from './pages/Buscar'
 import Login from './pages/Login'
+import NovaSenha from './pages/NovaSenha'
 import Pendencias from './pages/Pendencias'
 import Responsaveis from './pages/Responsaveis'
 
 export default function App() {
-  const { sessao, carregando } = useAuth()
+  const { sessao, carregando, recuperando } = useAuth()
   const cad = useCadastros()
   const qc = useQueryClient()
   const [erroCadastros, setErroCadastros] = useState<string | null>(null)
@@ -63,6 +65,9 @@ export default function App() {
 
   if (carregando || !cad.carregado) return <div className="p-6 text-center text-slate-500">Carregando…</div>
 
+  // Veio do link de "esqueci minha senha": define a nova senha antes de entrar no app.
+  if (sessao && recuperando) return <NovaSenha />
+
   // Sem sessão: só entra no modo offline se já houver cadastros em cache neste aparelho.
   const modoOffline = !sessao && !navigator.onLine && !!cad.perfil
   if (!sessao && !modoOffline) {
@@ -86,6 +91,7 @@ export default function App() {
         <Route path="contas" element={<Navigate to="/formas" replace />} />
         <Route path="grupos" element={<Grupos />} />
         <Route path="responsaveis" element={<Responsaveis />} />
+        <Route path="buscar" element={<Buscar />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
