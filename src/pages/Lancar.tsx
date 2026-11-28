@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { Link, useLocation } from 'react-router-dom'
+import { excluirMensagem, useMensagens } from '../lib/mensagens'
+import type { SugestaoLancamento } from '../lib/mensagem'
 import DespesaForm from '../components/DespesaForm'
 import { useCadastros } from '../lib/cadastros'
 import { contasParaForma, formVazio, type FormDespesa } from '../lib/despesa'
@@ -34,6 +37,11 @@ export default function Lancar() {
   const criadoEm = useRef(Date.now())
   const alterado = useRef(false)
   const formRef = useRef(form)
+  // Vem de Mensagens: sugestão de lançamento e, se houver, a mensagem guardada que originou.
+  const origem = useLocation().state as { sugestao?: SugestaoLancamento; mensagemId?: string | null } | null
+  const mensagemRef = useRef<string | null>(null)
+  const mensagens = useMensagens()
+  const qc = useQueryClient()
   formRef.current = form
 
   const trocarForm = (f: FormDespesa) => {
@@ -53,7 +61,12 @@ export default function Lancar() {
   }, [])
 
   useEffect(() => {
-    if (!form && cad.perfil) trocarForm(novoForm(cad.formas, cad.contas, cad.perfil.responsavel_padrao_id))
+    if (!form && cad.perfil) {
+      const sug = origem?.sugestao
+      const base = novoForm(cad.formas, cad.contas, cad.perfil.responsavel_padrao_id, sug?.formaId ?? undefined, sug?.contaId ?? undefined, sug?.data)
+      mensagemRef.current = origem?.mensagemId ?? null
+      trocarForm(sug ? { ...base, valorTexto: sug.valorTexto, loja: sug.loja, qtdParcelas: sug.parcelas } : base)
+    }
   }, [cad.perfil, cad.formas, cad.contas, form])
 
   useEffect(() => {
@@ -67,6 +80,13 @@ export default function Lancar() {
     for (const payload of payloads) await enfileirar(payload)
     const primeiro = payloads[0]
     lembrarEscolha(primeiro.forma_pagamento_id, primeiro.conta_id)
+    // Se o lançamento veio de uma mensagem guardada, ela sai da lista.
+    if (mensagemRef.current) {
+      const id = mensagemRef.current
+      mensagemRef.current = null
+      await excluirMensagem(id).catch(() => undefined)
+      await qc.invalidateQueries({ queryKey: ['mensagens'] })
+    }
     // Mantém forma, conta e data para lançar vários comprovantes seguidos.
     trocarForm(novoForm(cad.formas, cad.contas, cad.perfil?.responsavel_padrao_id ?? null, primeiro.forma_pagamento_id, primeiro.conta_id, primeiro.data))
     await sincronizar()
@@ -85,6 +105,9 @@ export default function Lancar() {
 
   return (
     <div className="mx-auto max-w-xl">
+      <div className="mb-2 flex justify-end">
+        <Link to="/mensagens" className="chip chip-off text-sm">✉ Mensagens a lançar{mensagens.data?.length ? ` (${mensagens.data.length})` : ''}</Link>
+      </div>
       {aviso && (
         <div
           role="status"

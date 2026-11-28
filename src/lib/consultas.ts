@@ -71,16 +71,17 @@ export interface DespesaCompleta {
 export async function buscarDespesa(id: string): Promise<DespesaCompleta | null> {
   const { data, error } = await supabase
     .from('despesas')
-    .select('*, despesa_rateios(responsavel_id, valor_centavos), parcelas(id, parcela_rateios(recebido_em))')
+    .select('*, despesa_rateios(responsavel_id, valor_centavos), parcelas(id, parcela_rateios(recebido_em, recebido_centavos))')
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
   if (!data) return null
   const { despesa_rateios, parcelas, ...despesa } = data as DespesaServidor & {
     despesa_rateios: { responsavel_id: string; valor_centavos: number }[]
-    parcelas: { id: string; parcela_rateios: { recebido_em: string | null }[] }[]
+    parcelas: { id: string; parcela_rateios: { recebido_em: string | null; recebido_centavos: number }[] }[]
   }
-  const recebidos = parcelas.flatMap((p) => p.parcela_rateios).filter((r) => r.recebido_em).length
+  // Conta as parcelas com algum valor recebido (total ou parcial).
+  const recebidos = parcelas.flatMap((p) => p.parcela_rateios).filter((r) => r.recebido_em || Number(r.recebido_centavos) > 0).length
   return { despesa, rateios: despesa_rateios, recebidos }
 }
 
@@ -102,6 +103,7 @@ export function despesaParaPayload(d: DespesaCompleta): PayloadDespesa {
     primeira_fatura: x.primeira_fatura,
     fatura_confirmada: x.fatura_confirmada,
     fatura_alterada_manual: x.fatura_alterada_manual,
+    evento_id: x.evento_id ?? null,
     rateios: d.rateios.map((r) => ({ responsavel_id: r.responsavel_id, valor_centavos: Number(r.valor_centavos) })),
     parcelas: [],
   }
@@ -112,6 +114,8 @@ export interface ItemAReceber {
   responsavel_id: string
   valor_centavos: number
   recebido_em: DataISO | null
+  /** Quanto já foi recebido deste rateio (pode ser parcial). */
+  recebido_centavos: number
   parcela: {
     numero: number
     data_desembolso: DataISO
@@ -123,7 +127,7 @@ export interface ItemAReceber {
 export async function buscarAReceber(incluirRecebidos: boolean): Promise<ItemAReceber[]> {
   let q = supabase
     .from('parcela_rateios')
-    .select('parcela_id, responsavel_id, valor_centavos, recebido_em, responsavel:responsaveis!inner(tipo), parcela:parcelas!inner(numero, data_desembolso, mes_fatura, despesa:despesas!inner(id, data, loja, descricao, qtd_parcelas, conta_id, grupo_id, subgrupo_id))')
+    .select('parcela_id, responsavel_id, valor_centavos, recebido_em, recebido_centavos, responsavel:responsaveis!inner(tipo), parcela:parcelas!inner(numero, data_desembolso, mes_fatura, despesa:despesas!inner(id, data, loja, descricao, qtd_parcelas, conta_id, grupo_id, subgrupo_id))')
     .eq('responsavel.tipo', 'terceiro')
     .limit(10000)
   if (!incluirRecebidos) q = q.is('recebido_em', null)
@@ -160,4 +164,23 @@ export async function buscarHistorico(termo: string, ini: DataISO | null, fim: D
   const { data, error } = await supabase.rpc('buscar_despesas', { p_termos: termos, p_ini: ini, p_fim: fim, p_limite: LIMITE_BUSCA })
   if (error) throw error
   return (data as DespesaBuscada[]).map((d) => ({ ...d, valor_centavos: Number(d.valor_centavos) }))
+}
+
+/** Quanto ainda falta receber deste item (0 se já foi recebido por completo). */
+export function valorEmAberto(i: { valor_centavos: number; recebido_centavos: number; recebido_em: DataISO | null }): number {
+  if (i.recebido_em) return 0
+  return Math.max(0, Number(i.valor_centavos) - Number(i.recebido_centavos))
+}
+
+/** Recebe um valor numa parcela específica (parcial ou total). */
+export async function receberItem(parcelaId: string, responsavelId: string, valor: number, data: DataISO) {
+  const { error } = await supabase.rpc('receber_item', { p_parcela_id: parcelaId, p_responsavel_id: responsavelId, p_valor: valor, p_data: data })
+  if (error) throw error
+}
+
+/** Recebe um valor de um terceiro e dá baixa nas parcelas em aberto, das compras mais antigas. */
+export async function receberDeTerceiro(responsavelId: string, valor: number, data: DataISO): Promise<{ recebido: number; parcelas: number }> {
+  const { data: r, error } = await supabase.rpc('receber_de_terceiro', { p_responsavel_id: responsavelId, p_valor: valor, p_data: data })
+  if (error) throw error
+  return r as { recebido: number; parcelas: number }
 }

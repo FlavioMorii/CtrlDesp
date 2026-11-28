@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { useCadastros } from '../lib/cadastros'
+import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { completarCentavos, parseBRL } from '../lib/dinheiro'
 import {
   analiseDoForm,
@@ -13,7 +13,7 @@ import {
   type ParteForm,
 } from '../lib/despesa'
 import { definirExibirSiglas, exibirSiglas, ultimaConta } from '../lib/prefs'
-import { mensagemErro } from '../lib/supabase'
+import { mensagemErro, supabase } from '../lib/supabase'
 import { hojeISO } from '../lib/parcelas'
 import { novoUUID } from '../lib/uuid'
 import { rotulo, type PayloadDespesa } from '../lib/tipos'
@@ -36,15 +36,21 @@ interface Props {
   onAlterado?: () => void
   /** Permite dividir a compra por grupo/subgrupo (só em lançamento novo). */
   podeDividirGrupos?: boolean
+  /** Campos extras exibidos antes do botão de salvar (ex.: dados de uma recorrência). */
+  extras?: React.ReactNode
 }
 
-export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos }: Props) {
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, extras }: Props) {
   const cad = useCadastros()
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [siglas, setSiglas] = useState(exibirSiglas)
   const { confirmar, dialogo } = useConfirmacao()
+  // Criação rápida de evento, sem sair do lançamento.
+  const [criandoEvento, setCriandoEvento] = useState<string | null>(null)
+  const [erroEvento, setErroEvento] = useState<string | null>(null)
+  const [eventoAberto, setEventoAberto] = useState(false)
   const alternarSiglas = (v: boolean) => {
     setSiglas(v)
     definirExibirSiglas(v)
@@ -116,6 +122,21 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       divisoes: f.divisoes.filter((d) => d.responsavelId !== id),
       partes: f.partes?.map((p) => ({ ...p, divisoes: p.divisoes.filter((d: DivisaoForm) => d.responsavelId !== id) })),
     })
+  }
+
+  async function criarEvento() {
+    const nome = (criandoEvento ?? '').trim()
+    if (!nome) return setErroEvento('Digite o nome do evento.')
+    setErroEvento(null)
+    try {
+      const { data, error } = await supabase.from('eventos').insert({ nome }).select('id').single()
+      if (error) throw error
+      await atualizarCadastros()
+      set({ eventoId: data.id })
+      setCriandoEvento(null)
+    } catch (e) {
+      setErroEvento(mensagemErro(e))
+    }
   }
 
   async function enviar(e: FormEvent) {
@@ -254,6 +275,42 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
         </datalist>
       </div>
 
+      {/* Evento: recolhido numa linha; abre só quando a pessoa quer escolher ou criar. */}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-slate-600">Evento:</span>
+        <span className="font-medium">{cad.eventos.find((e) => e.id === f.eventoId)?.nome ?? 'nenhum'}</span>
+        <button type="button" className="text-xs text-marca-700 underline" onClick={() => { setEventoAberto((v) => !v); setCriandoEvento(null) }}>
+          {eventoAberto ? 'fechar' : 'alterar'}
+        </button>
+      </div>
+      {eventoAberto && (
+        <div className="-mt-2 flex flex-wrap gap-2">
+          <button type="button" onClick={() => { set({ eventoId: null }); setEventoAberto(false) }} className={`chip ${!f.eventoId ? 'chip-on' : 'chip-off'}`}>Sem evento</button>
+          {cad.eventos.filter((e) => e.ativo || e.id === f.eventoId).map((e) => (
+            <button key={e.id} type="button" onClick={() => { set({ eventoId: e.id }); setEventoAberto(false) }} className={`chip ${f.eventoId === e.id ? 'chip-on' : 'chip-off'}`}>{e.nome}</button>
+          ))}
+          {criandoEvento === null && (
+            <button type="button" onClick={() => { setCriandoEvento(''); setErroEvento(null) }} className="chip chip-off">+ Novo evento</button>
+          )}
+          {criandoEvento !== null && (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <input
+                className="campo min-w-0 flex-1 py-1"
+                autoFocus
+                placeholder="Ex.: Viagem Floripa"
+                aria-label="Nome do novo evento"
+                value={criandoEvento}
+                onChange={(e) => setCriandoEvento(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void criarEvento() } }}
+              />
+              <button type="button" className="btn-primario py-1 text-sm" onClick={() => void criarEvento()}>Criar e usar</button>
+              <button type="button" className="btn-secundario py-1 text-sm" onClick={() => setCriandoEvento(null)}>Cancelar</button>
+              {erroEvento && <p className="w-full text-xs text-red-700">{erroEvento}</p>}
+            </div>
+          )}
+        </div>
+      )}
+
       {podeDividirGrupos && !inicial.atualizadoEmEsperado && (
         <div className="-mt-2 text-right">
           <button type="button" className="text-sm text-marca-700 underline" onClick={alternarDividirGrupos}>
@@ -323,6 +380,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</p>}
       {desabilitado && <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">{desabilitado}</p>}
 
+      {extras}
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className="btn-primario flex-1 py-3 text-lg" disabled={salvando || bloqueadoFatura || !!desabilitado}>
           {salvando ? 'Salvando…' : textoSalvar}

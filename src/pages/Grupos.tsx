@@ -10,6 +10,7 @@ interface EdGrupo {
   id: string | null
   nome: string
   sigla: string
+  contaComoGasto: boolean
 }
 
 export default function Grupos() {
@@ -37,7 +38,7 @@ export default function Grupos() {
     if (!edGrupo) return
     const nome = edGrupo.nome.trim()
     if (!nome) return setErro('Informe o nome do grupo.')
-    const dados = { nome, sigla: normalizarSigla(edGrupo.sigla) }
+    const dados = { nome, sigla: normalizarSigla(edGrupo.sigla), conta_como_gasto: edGrupo.contaComoGasto }
     const ok = await executar(() =>
       edGrupo.id ? supabase.from('grupos').update(dados).eq('id', edGrupo.id) : supabase.from('grupos').insert(dados),
     )
@@ -56,6 +57,10 @@ export default function Grupos() {
         onSigla={(sigla) => setEdGrupo({ ...ed, sigla })}
         autoFoco
       />
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={!ed.contaComoGasto} onChange={(e) => setEdGrupo({ ...ed, contaComoGasto: !e.target.checked })} />
+        <span>Não é gasto (ex.: transferências, como a recarga de uma tag). Continua na fatura, mas fica fora dos totais de gastos.</span>
+      </label>
       {erro && <p className="text-sm text-red-700">{erro}</p>}
       <div className="flex gap-2">
         <button className="btn-primario flex-1">Salvar</button>
@@ -93,7 +98,7 @@ export default function Grupos() {
     <div className="mx-auto max-w-xl space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Grupos e subgrupos</h2>
-        <button className="btn-primario py-1" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: null, nome: '', sigla: '' }) }}>+ Grupo</button>
+        <button className="btn-primario py-1" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: null, nome: '', sigla: '', contaComoGasto: true }) }}>+ Grupo</button>
       </div>
       {!online && <p className="text-sm text-slate-500">Alterar cadastros exige conexão.</p>}
       {erro && !edGrupo && !edSub && <p className="text-sm text-red-700">{erro}</p>}
@@ -108,6 +113,7 @@ export default function Grupos() {
               <span className="font-medium">
                 {g.nome}
                 {g.sigla && <span className="ml-1.5 rounded bg-marca-100 px-1.5 py-0.5 text-xs font-semibold text-marca-800">{g.sigla}</span>}
+                {g.conta_como_gasto === false && <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-xs text-sky-800">transferência</span>}
                 {!g.ativo && ' (inativo)'}
               </span>
               <span className="text-sm text-slate-500">{subs.filter((s) => s.ativo).length} subgrupos {aberto === g.id ? '▲' : '▼'}</span>
@@ -116,7 +122,7 @@ export default function Grupos() {
               <div className="space-y-2 border-t border-slate-100 p-3">
                 {edGrupo?.id === g.id && formGrupo(edGrupo)}
                 <div className="flex flex-wrap gap-2">
-                  <button className="btn-secundario py-1 text-sm" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: g.id, nome: g.nome, sigla: g.sigla ?? '' }) }}>Editar</button>
+                  <button className="btn-secundario py-1 text-sm" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: g.id, nome: g.nome, sigla: g.sigla ?? '', contaComoGasto: g.conta_como_gasto !== false }) }}>Editar</button>
                   <button className="btn-secundario py-1 text-sm" disabled={!online} onClick={() => alternar('grupos', g.id, g.ativo)}>{g.ativo ? 'Desativar' : 'Reativar'}</button>
                   <button className="btn-primario py-1 text-sm" disabled={!online} onClick={() => novoSub(g.id)}>+ Subgrupo</button>
                   <ExcluirCadastro tipo="grupo" id={g.id} nome={g.nome} usos={uso('grupo', g.id)} carregado={carregado}

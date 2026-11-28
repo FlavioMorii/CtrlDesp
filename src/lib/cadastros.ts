@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, gravarMeta } from './localdb'
 import { supabase } from './supabase'
-import { ordenarFormas, type Conta, type FormaPagamento, type Grupo, type Perfil, type Responsavel, type Subgrupo } from './tipos'
+import { ordenarFormas, type Conta, type Evento, type FormaPagamento, type Grupo, type Perfil, type Responsavel, type Subgrupo } from './tipos'
 
 /** Baixa os cadastros do Supabase e grava no cache local (IndexedDB). */
 export async function atualizarCadastros(): Promise<void> {
@@ -9,27 +9,29 @@ export async function atualizarCadastros(): Promise<void> {
   const uid = sessao.session?.user.id
   if (!uid) throw new Error('Sessão expirada. Entre novamente.')
 
-  const [perfil, formas, contas, grupos, subgrupos, responsaveis, lojas] = await Promise.all([
+  const [perfil, formas, contas, grupos, subgrupos, responsaveis, eventos, lojas] = await Promise.all([
     supabase.from('perfis').select('*').eq('id', uid).maybeSingle(),
     supabase.from('formas_pagamento').select('*'),
     supabase.from('contas').select('*').order('nome'),
     supabase.from('grupos').select('*').order('nome'),
     supabase.from('subgrupos').select('*').order('nome'),
     supabase.from('responsaveis').select('*').order('nome'),
+    supabase.from('eventos').select('*').order('nome'),
     supabase.rpc('lojas_usadas'),
   ])
-  for (const r of [perfil, formas, contas, grupos, subgrupos, responsaveis]) if (r.error) throw r.error
+  for (const r of [perfil, formas, contas, grupos, subgrupos, responsaveis, eventos]) if (r.error) throw r.error
   if (!perfil.data) throw new Error('Seu usuário não está vinculado a uma família. Rode o seed no Supabase.')
 
   const perfis = await supabase.from('perfis').select('id, nome')
 
-  await db.transaction('rw', [db.formas, db.contas, db.grupos, db.subgrupos, db.responsaveis, db.meta], async () => {
-    await Promise.all([db.formas.clear(), db.contas.clear(), db.grupos.clear(), db.subgrupos.clear(), db.responsaveis.clear()])
+  await db.transaction('rw', [db.formas, db.contas, db.grupos, db.subgrupos, db.responsaveis, db.eventos, db.meta], async () => {
+    await Promise.all([db.formas.clear(), db.contas.clear(), db.grupos.clear(), db.subgrupos.clear(), db.responsaveis.clear(), db.eventos.clear()])
     await db.formas.bulkPut(formas.data as FormaPagamento[])
     await db.contas.bulkPut(contas.data as Conta[])
     await db.grupos.bulkPut(grupos.data as Grupo[])
     await db.subgrupos.bulkPut(subgrupos.data as Subgrupo[])
     await db.responsaveis.bulkPut(responsaveis.data as Responsavel[])
+    await db.eventos.bulkPut(eventos.data as Evento[])
     await gravarMeta('perfil', perfil.data as Perfil)
     if (!perfis.error) await gravarMeta('perfis', perfis.data)
     if (!lojas.error) await gravarMeta('lojas', (lojas.data as string[]) ?? [])
@@ -55,11 +57,13 @@ export interface Cadastros {
   grupos: Grupo[]
   subgrupos: Subgrupo[]
   responsaveis: Responsavel[]
+  /** Eventos cadastrados (ex.: viagens), para escolher no lançamento. */
+  eventos: Evento[]
   lojas: string[]
 }
 
 const VAZIO: Cadastros = {
-  carregado: false, perfil: null, perfis: [], formas: [], contas: [], grupos: [], subgrupos: [], responsaveis: [], lojas: [],
+  carregado: false, perfil: null, perfis: [], formas: [], contas: [], grupos: [], subgrupos: [], responsaveis: [], eventos: [], lojas: [],
 }
 
 const porNome = <T extends { nome: string }>(a: T, b: T) => a.nome.localeCompare(b.nome, 'pt-BR')
@@ -72,12 +76,13 @@ const porNomeOutrosNoFim = <T extends { nome: string }>(a: T, b: T) => Number(eh
 export function useCadastros(): Cadastros {
   return (
     useLiveQuery(async () => {
-      const [formas, contas, grupos, subgrupos, responsaveis, metas] = await Promise.all([
+      const [formas, contas, grupos, subgrupos, responsaveis, eventos, metas] = await Promise.all([
         db.formas.toArray(),
         db.contas.toArray(),
         db.grupos.toArray(),
         db.subgrupos.toArray(),
         db.responsaveis.toArray(),
+        db.eventos.toArray(),
         db.meta.bulkGet(['perfil', 'perfis', 'lojas']),
       ])
       return {
@@ -90,6 +95,7 @@ export function useCadastros(): Cadastros {
         grupos: grupos.sort(porNomeOutrosNoFim),
         subgrupos: subgrupos.sort(porNomeOutrosNoFim),
         responsaveis: responsaveis.sort(porNome),
+        eventos: eventos.sort(porNome),
       }
     }) ?? VAZIO
   )

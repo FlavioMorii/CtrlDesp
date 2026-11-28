@@ -32,3 +32,19 @@ export function exibirSiglas(): boolean {
 export function definirExibirSiglas(v: boolean) {
   gravar('exibir_siglas', v ? '1' : '0')
 }
+
+/** Listagem do mês: ocultar recorrências cuja data ainda não chegou (ex.: cobranças de fim de mês). */
+export function ocultarNaoVencidas(): boolean {
+  return ler('recorrentes_ocultar_nao_vencidas') === '1'
+}
+export function definirOcultarNaoVencidas(v: boolean) {
+  gravar('recorrentes_ocultar_nao_vencidas', v ? '1' : '0')
+}
+
+/** Em "Meus gastos": ocultar os gastos de terceiros da listagem. */
+export function ocultarTerceiros(): boolean {
+  return ler('ocultar_terceiros') === '1'
+}
+export function definirOcultarTerceiros(v: boolean) {
+  gravar('ocultar_terceiros', v ? '1' : '0')
+}

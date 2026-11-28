@@ -1,11 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import RecorrentesPendentes from '../components/RecorrentesPendentes'
+import { pendentesDoMes, useRecorrentes } from '../lib/recorrentes'
 import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { useEstadoSessao } from '../lib/estadoSessao'
 import { buscarParcelasDoMes, intervaloDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
 import { contemTermos } from '../lib/busca'
 import { baixarCsv, buscarDespesasParaExportar, montarCsv, type NomesExport } from '../lib/exportar'
+import { definirOcultarTerceiros, ocultarTerceiros } from '../lib/prefs'
 import { cartaoConfig } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
 import { useOnline } from '../lib/online'
@@ -24,8 +27,9 @@ interface Filtros {
   loja: string
   busca: string
   proximas: boolean
+  evento: string
 }
-const FILTROS_VAZIOS: Filtros = { responsavelId: '', usuarioId: '', contaId: '', forma: '', grupoId: '', subgrupoId: '', loja: '', busca: '', proximas: false }
+const FILTROS_VAZIOS: Filtros = { responsavelId: '', usuarioId: '', contaId: '', forma: '', grupoId: '', subgrupoId: '', loja: '', busca: '', proximas: false, evento: '' }
 
 export default function Despesas() {
   const cad = useCadastros()
@@ -36,6 +40,7 @@ export default function Despesas() {
   const [exportando, setExportando] = useState(false)
   const [menuAberto, setMenuAberto] = useState(false)
   const { confirmar, dialogo } = useConfirmacao()
+  const recorrentes = useRecorrentes()
   const [erroExportar, setErroExportar] = useState<string | null>(null)
   // Guardados na sessão: voltar da edição mantém mês, visão e filtros.
   const [mes, setMes] = useEstadoSessao('despesas.mes', () => primeiroDiaDoMes(hojeISO()))
@@ -43,6 +48,7 @@ export default function Despesas() {
   const [soma, setSoma] = useEstadoSessao<FiltroValor['soma']>('despesas.soma', 'meus')
   const [filtros, setFiltros] = useEstadoSessao<Filtros>('despesas.filtros', FILTROS_VAZIOS)
   const [mostrarFiltros, setMostrarFiltros] = useEstadoSessao('despesas.mostrarFiltros', false)
+  const [ocultarTerc, setOcultarTerc] = useState(ocultarTerceiros)
   const [agruparFaturas, setAgruparFaturas] = useEstadoSessao<'cartao' | 'titular'>('despesas.faturas', 'cartao')
 
   const q = useQuery({ queryKey: ['parcelas', visao, mes], queryFn: () => buscarParcelasDoMes(visao, mes) })
@@ -53,6 +59,9 @@ export default function Despesas() {
   const nomeConta = (id: string | null) => cad.contas.find((c) => c.id === id)?.nome ?? ''
   const nomeGrupo = (id: string) => cad.grupos.find((g) => g.id === id)?.nome ?? ''
   const nomeSub = (id: string) => cad.subgrupos.find((s) => s.id === id)?.nome ?? ''
+  const nomeEvento = (id: string | null) => cad.eventos.find((e) => e.id === id)?.nome ?? ''
+  // Transferências (ex.: recarga de tag) não são gasto: ficam fora dos totais.
+  const contaComoGasto = (p: LinhaParcela) => cad.grupos.find((g) => g.id === p.despesa.grupo_id)?.conta_como_gasto !== false
   const filtroValor: FiltroValor = { soma, responsavelId: filtros.responsavelId || null }
 
   const proxima = (p: LinhaParcela) => {
@@ -71,13 +80,14 @@ export default function Despesas() {
         (!filtros.grupoId || d(p).grupo_id === filtros.grupoId) &&
         (!filtros.subgrupoId || d(p).subgrupo_id === filtros.subgrupoId) &&
         (!filtros.loja || d(p).loja === filtros.loja) &&
+        (!filtros.evento || d(p).evento_id === filtros.evento) &&
         (!filtros.busca || contemTermos(d(p).descricao, filtros.busca)) &&
         (!filtros.responsavelId || p.parcela_rateios.some((r) => r.responsavel_id === filtros.responsavelId)) &&
         (!filtros.proximas || proxima(p)),
     )
   }, [q.data, filtros, cad.contas]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const total = linhas.reduce((s, p) => s + valorConsiderado(p, filtroValor, tipos), 0)
+  const total = linhas.filter(contaComoGasto).reduce((s, p) => s + valorConsiderado(p, filtroValor, tipos), 0)
   const filtrosAtivos = Object.entries(filtros).filter(([, v]) => v).length
 
   // ---- Competência: uma linha por despesa ----
@@ -146,12 +156,16 @@ export default function Despesas() {
     const cheio = grupo.reduce((s, p) => s + p.valor_centavos, 0)
     const terceiros = grupo.flatMap((p) => p.parcela_rateios).some((r) => tipos.get(r.responsavel_id) === 'terceiro')
     const parcelaTxt = d.qtd_parcelas > 1 ? (visao === 'competencia' ? `${d.qtd_parcelas}x` : `${p0.numero}/${d.qtd_parcelas}`) : ''
+    // "Meus gastos" com a despesa 100% de terceiros: a linha fica esmaecida, como desabilitada.
+    const soTerceiros = soma === 'meus' && valor === 0 && cheio > 0
+    // Ocultar terceiros (em Meus gastos): some a linha que é só de terceiros.
+    if (ocultarTerc && soTerceiros) return null
     return (
       <div key={chave} className="flex items-stretch">
-      <button onClick={() => navigate(`/despesas/${d.id}`)} className="flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left hover:bg-slate-50">
+      <button onClick={() => navigate(`/despesas/${d.id}`)} className={`flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left hover:bg-slate-50 ${soTerceiros ? 'bg-slate-50/70' : ''}`}>
         <span className="w-11 shrink-0 pt-0.5 text-xs text-slate-500">{formatarDiaMes(d.data)}</span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">
+          <span className={`block truncate font-medium ${soTerceiros ? 'text-slate-400' : ''}`}>
             {d.loja || nomeSub(d.subgrupo_id)}
             {d.fatura_alterada_manual && <span className="ml-1 text-xs text-slate-500" title="Fatura alterada manualmente">✎</span>}
             {proxima(p0) && <span className="ml-1 text-xs text-orange-600" title="Próxima ao fechamento">⚠</span>}
@@ -161,14 +175,23 @@ export default function Despesas() {
             {nomeGrupo(d.grupo_id)} › {nomeSub(d.subgrupo_id)} · {nomeForma(d.forma_pagamento_id)}
             {d.conta_id ? ` · ${nomeConta(d.conta_id)}` : ''}
             {d.descricao ? ` · ${d.descricao}` : ''}
+            {d.evento_id ? ` · evento: ${nomeEvento(d.evento_id)}` : ''}
           </span>
         </span>
         <span className="shrink-0 text-right">
-          <span className="block font-semibold tabular-nums">{formatarBRL(valor)}</span>
+          {soTerceiros ? (
+            <>
+              <span className="block font-semibold tabular-nums text-slate-400">{formatarBRL(valor)}</span>
+              <span className="block text-xs text-slate-400">só terceiros</span>
+            </>
+          ) : (
+            <span className="block font-semibold tabular-nums">{formatarBRL(valor)}</span>
+          )}
           {(valor !== cheio || parcelaTxt) && (
-            <span className="block text-xs text-slate-500">
+            <span className={`block text-xs ${soma === 'meus' && valor !== cheio ? 'text-slate-400' : 'text-slate-500'}`}>
               {parcelaTxt}
-              {valor !== cheio ? ` de ${formatarBRL(cheio)}` : ''}
+              {valor !== cheio && soma === 'meus' && !ocultarTerc ? ` · terceiros ${formatarBRL(cheio - valor)}` : ''}
+              {valor !== cheio && soma !== 'meus' ? ` de ${formatarBRL(cheio)}` : ''}
             </span>
           )}
         </span>
@@ -190,6 +213,7 @@ export default function Despesas() {
   const opcoesResp = cad.responsaveis
   const set = (p: Partial<Filtros>) => setFiltros((f) => ({ ...f, ...p }))
 
+  const pendentesRec = pendentesDoMes(recorrentes.data?.recorrentes ?? [], recorrentes.data?.resolvidos ?? [], mes)
   return (
     <div className="space-y-3">
       {dialogo}
@@ -219,6 +243,12 @@ export default function Despesas() {
             </button>
           ))}
         </div>
+        {soma === 'meus' && (
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={ocultarTerc} onChange={(e) => { setOcultarTerc(e.target.checked); definirOcultarTerceiros(e.target.checked) }} />
+            Ocultar terceiros
+          </label>
+        )}
         <button className={`chip ${filtrosAtivos ? 'chip-on' : 'chip-off'}`} onClick={() => setMostrarFiltros((x) => !x)}>
           Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}
         </button>
@@ -271,6 +301,10 @@ export default function Despesas() {
             <option value="">Subgrupo: todos</option>
             {cad.subgrupos.filter((s) => s.grupo_id === filtros.grupoId).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
           </select>
+          <select className="campo" value={filtros.evento} onChange={(e) => set({ evento: e.target.value })}>
+            <option value="">Evento: todos</option>
+            {cad.eventos.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+          </select>
           <select className="campo" value={filtros.loja} onChange={(e) => set({ loja: e.target.value })}>
             <option value="">Loja: todas</option>
             {cad.lojas.map((l) => <option key={l} value={l}>{l}</option>)}
@@ -290,6 +324,17 @@ export default function Despesas() {
         </div>
       )}
 
+      {pendentesRec.length > 0 && (
+        <RecorrentesPendentes
+          mes={mes}
+          hoje={hojeISO()}
+          pendentes={pendentesRec}
+          resolvidos={recorrentes.data?.resolvidos ?? []}
+          ctx={{ formas: cad.formas, contas: cad.contas }}
+          padraoId={cad.perfil?.responsavel_padrao_id ?? null}
+          online={online}
+        />
+      )}
       <div className="rounded-xl bg-marca-700 p-4 text-white shadow-sm">
         <div className="flex items-baseline justify-between gap-2 text-sm opacity-90">
           <span>Total {soma === 'meus' ? 'meus gastos' : 'valor cheio'}</span>

@@ -18,6 +18,10 @@ import Lancar from './pages/Lancar'
 import Buscar from './pages/Buscar'
 import Graficos from './pages/Graficos'
 import Login from './pages/Login'
+import Mensagens from './pages/Mensagens'
+import Recorrentes from './pages/Recorrentes'
+import Eventos from './pages/Eventos'
+import Conferencia from './pages/Conferencia'
 import NovaSenha from './pages/NovaSenha'
 import Pendencias from './pages/Pendencias'
 import Responsaveis from './pages/Responsaveis'
@@ -94,6 +98,10 @@ export default function App() {
         <Route path="responsaveis" element={<Responsaveis />} />
         <Route path="buscar" element={<Buscar />} />
         <Route path="graficos" element={<Graficos />} />
+        <Route path="mensagens" element={<Mensagens />} />
+        <Route path="recorrentes" element={<Recorrentes />} />
+        <Route path="eventos" element={<Eventos />} />
+        <Route path="conferencia" element={<Conferencia />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

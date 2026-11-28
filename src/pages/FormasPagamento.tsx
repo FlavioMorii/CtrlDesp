@@ -25,6 +25,7 @@ interface EdConta {
   margem_alerta_dias: string
   ativa: boolean
   titularId: string
+  digitos: string
 }
 
 /** Cadastro de formas de pagamento, cada uma com suas contas (cadastro filho). */
@@ -107,7 +108,7 @@ export default function FormasPagamento() {
   function novaConta(formaId: string) {
     setEdForma(null)
     setErro(null)
-    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true, titularId: '' })
+    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true, titularId: '', digitos: '' })
   }
 
   function editarConta(c: Conta) {
@@ -116,7 +117,7 @@ export default function FormasPagamento() {
     setEdConta({
       id: c.id, formaId: c.forma_pagamento_id, nome: c.nome, sigla: c.sigla ?? '', ativa: c.ativa,
       dia_fechamento: c.dia_fechamento?.toString() ?? '', dia_vencimento: c.dia_vencimento?.toString() ?? '',
-      margem_alerta_dias: String(c.margem_alerta_dias), titularId: c.titular_id ?? '',
+      margem_alerta_dias: String(c.margem_alerta_dias), titularId: c.titular_id ?? '', digitos: c.ultimos_digitos ?? '',
     })
   }
 
@@ -135,7 +136,10 @@ export default function FormasPagamento() {
     if (credito && !adicional && (!dia(edConta.dia_fechamento) || !dia(edConta.dia_vencimento))) return setErro('Informe os dias de fechamento e vencimento (1 a 31).')
     const margem = Number(edConta.margem_alerta_dias)
     if (credito && !adicional && !(Number.isInteger(margem) && margem >= 0 && margem <= 15)) return setErro('Margem de alerta deve ser de 0 a 15 dias.')
+    const digitos = edConta.digitos.trim()
+    if (digitos && !/^\d{4}$/.test(digitos)) return setErro('Os últimos dígitos do cartão devem ter exatamente 4 números.')
     const dados = {
+      ultimos_digitos: credito && digitos ? digitos : null,
       nome: edConta.nome.trim(),
       sigla: normalizarSigla(edConta.sigla),
       forma_pagamento_id: edConta.formaId,
@@ -244,6 +248,13 @@ export default function FormasPagamento() {
               <label className="rotulo">Alerta (dias)</label>
               <input className="campo" inputMode="numeric" disabled={adicional} value={ed.margem_alerta_dias} onChange={(e) => setC({ margem_alerta_dias: e.target.value })} />
             </div>
+          </div>
+        )}
+        {credito && (
+          <div>
+            <label className="rotulo" htmlFor="digitos">Últimos 4 dígitos do cartão (opcional)</label>
+            <input id="digitos" className="campo" inputMode="numeric" maxLength={4} placeholder="1234" value={ed.digitos} onChange={(e) => setC({ digitos: e.target.value.replace(/\D/g, '') })} />
+            <p className="mt-1 text-xs text-slate-500">Ajuda a reconhecer o cartão nas mensagens do banco.</p>
           </div>
         )}
         {credito && (

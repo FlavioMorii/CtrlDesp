@@ -18,6 +18,9 @@ export default function Cadastros() {
     { to: '/formas', titulo: 'Formas de pagamento e contas', desc: 'Crédito, Pix, Débito… e as contas/cartões de cada uma' },
     { to: '/grupos', titulo: 'Grupos e subgrupos', desc: 'Categorias de despesa' },
     { to: '/responsaveis', titulo: 'Responsáveis', desc: 'Família e terceiros; seu responsável padrão' },
+    { to: '/recorrentes', titulo: 'Despesas recorrentes', desc: 'Assinaturas e contas que se repetem todo mês' },
+    { to: '/eventos', titulo: 'Eventos', desc: 'Viagens e situações para agrupar lançamentos' },
+    { to: '/conferencia', titulo: 'Conferência de saldo', desc: 'Confere o saldo da tag (ou de uma conta) com o extrato' },
   ]
 
   return (

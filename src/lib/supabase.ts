@@ -43,6 +43,7 @@ export function mensagemErro(erro: unknown): string {
     if (/formas_nome_unico/.test(msg)) return 'Já existe uma forma de pagamento com este nome.'
     if (/contas_nome_unico/.test(msg)) return 'Já existe uma conta com este nome nesta forma de pagamento.'
     if (/responsaveis_nome_unico/.test(msg)) return 'Já existe um responsável com este nome.'
+    if (/eventos_nome_unico/.test(msg)) return 'Já existe um evento com este nome.'
     return 'Já existe um cadastro com este nome.'
   }
   if (/contas_titular_id_fkey/i.test(msg)) return 'Este cartão é titular de cartões adicionais. Desvincule-os antes de excluir.'

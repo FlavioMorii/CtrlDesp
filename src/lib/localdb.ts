@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import type { Conta, FormaPagamento, Grupo, PayloadDespesa, Perfil, Responsavel, Subgrupo } from './tipos'
+import type { Conta, Evento, FormaPagamento, Grupo, PayloadDespesa, Perfil, Responsavel, Subgrupo } from './tipos'
 
 export type StatusFila = 'pendente' | 'enviando' | 'erro'
 
@@ -26,6 +26,7 @@ class BancoLocal extends Dexie {
   responsaveis!: Table<Responsavel, string>
   meta!: Table<Meta, string>
   fila!: Table<ItemFila, string>
+  eventos!: Table<Evento, string>
 
   constructor() {
     super('ControleDespesas')
@@ -54,6 +55,8 @@ class BancoLocal extends Dexie {
 }
 
 export const db = new BancoLocal()
+// v3: eventos (lançamentos podem ter um evento).
+db.version(3).stores({ eventos: 'id' })
 
 export async function lerMeta<T>(chave: string): Promise<T | undefined> {
   return (await db.meta.get(chave))?.valor as T | undefined
@@ -69,8 +72,8 @@ export async function perfilLocal(): Promise<Perfil | undefined> {
 
 /** Apaga cache de cadastros e perfil (usado ao sair). A fila é mantida se o chamador quiser. */
 export async function limparCache(incluirFila: boolean) {
-  await db.transaction('rw', [db.formas, db.contas, db.grupos, db.subgrupos, db.responsaveis, db.meta, db.fila], async () => {
-    await Promise.all([db.formas.clear(), db.contas.clear(), db.grupos.clear(), db.subgrupos.clear(), db.responsaveis.clear(), db.meta.clear()])
+  await db.transaction('rw', [db.formas, db.contas, db.grupos, db.subgrupos, db.responsaveis, db.eventos, db.meta, db.fila], async () => {
+    await Promise.all([db.formas.clear(), db.contas.clear(), db.grupos.clear(), db.subgrupos.clear(), db.responsaveis.clear(), db.eventos.clear(), db.meta.clear()])
     if (incluirFila) await db.fila.clear()
   })
 }

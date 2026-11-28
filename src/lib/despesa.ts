@@ -57,6 +57,8 @@ export interface FormDespesa {
   fatura: EscolhaFatura
   responsavelPadraoId: string | null
   divisoes: DivisaoForm[]
+  /** Evento do lançamento (ex.: viagem). Opcional. */
+  eventoId?: string | null
   /** Opcionais: só existem na tela de lançamento novo. */
   dividirGrupos?: boolean
   partes?: ParteForm[]
@@ -188,6 +190,7 @@ export function montarPayload(form: FormDespesa, ctx: CtxFormas): ResultadoPaylo
       primeira_fatura: primeiraFatura,
       fatura_confirmada: credito && form.fatura.confirmada,
       fatura_alterada_manual: alterada,
+      evento_id: form.eventoId ?? null,
       rateios: rateio.rateios,
       parcelas: parcelas.map((p, i) => ({ ...p, rateios: matriz[i] })),
     },
@@ -266,6 +269,7 @@ export function payloadParaForm(p: PayloadDespesa, responsavelPadraoUsuario: str
     qtdParcelas: p.qtd_parcelas,
     loja: p.loja ?? '',
     descricao: p.descricao ?? '',
+    eventoId: p.evento_id ?? null,
     fatura: { mesFatura: p.primeira_fatura, confirmada: p.primeira_fatura !== null },
     responsavelPadraoId: padrao,
     divisoes: p.rateios

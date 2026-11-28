@@ -136,6 +136,8 @@ export default function Graficos() {
 
   const tipos = useMemo(() => new Map(cad.responsaveis.map((r) => [r.id, r.tipo])), [cad.responsaveis])
   const nomeGrupo = (id: string) => cad.grupos.find((g) => g.id === id)?.nome ?? '?'
+  // Transferências (ex.: recarga de tag) não entram nos gráficos de gasto.
+  const gastos = (ps: ParcelaGrafico[]) => ps.filter((p) => cad.grupos.find((g) => g.id === p.despesa.grupo_id)?.conta_como_gasto !== false)
 
   // ----- Pizza: um período -----
   const periodo = resolverJanela(janela)
@@ -144,7 +146,7 @@ export default function Graficos() {
     queryFn: () => buscarParcelasPeriodo(periodo!.ini, periodo!.fim),
     enabled: !!periodo && online,
   })
-  const totais = totaisPorGrupo((qPizza.data ?? []) as ParcelaGrafico[], visao, tipos)
+  const totais = totaisPorGrupo(gastos((qPizza.data ?? []) as ParcelaGrafico[]), visao, tipos)
   const totalPizza = totais.reduce((s, t) => s + t.centavos, 0)
   // Até MAX_FATIAS fatias: as maiores e, se sobrar mais, um "Demais" que agrega o resto.
   const fatias = (() => {
@@ -166,7 +168,7 @@ export default function Graficos() {
       enabled: !!p && online,
     })),
   })
-  const mapasComp = qComp.map((q) => new Map(totaisPorGrupo((q.data ?? []) as ParcelaGrafico[], visao, tipos).map((t) => [t.grupoId, t.centavos])))
+  const mapasComp = qComp.map((q) => new Map(totaisPorGrupo(gastos((q.data ?? []) as ParcelaGrafico[]), visao, tipos).map((t) => [t.grupoId, t.centavos])))
   const linhasComp = useMemo(() => {
     const ids = new Set<string>()
     mapasComp.forEach((m) => m.forEach((_, id) => ids.add(id)))

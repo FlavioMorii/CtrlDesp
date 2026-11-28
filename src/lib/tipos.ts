@@ -30,6 +30,8 @@ export interface Conta {
   ativa: boolean
   /** Cartão adicional: id do cartão titular (mesma forma). Null = titular ou conta comum. */
   titular_id?: string | null
+  /** Últimos 4 dígitos do cartão (ajuda a casar a mensagem do banco). */
+  ultimos_digitos?: string | null
 }
 
 export interface Grupo {
@@ -37,6 +39,15 @@ export interface Grupo {
   familia_id: string
   nome: string
   sigla?: string | null
+  ativo: boolean
+  /** Falso para transferências (ex.: recarga de tag): ficam fora dos totais de gastos. */
+  conta_como_gasto?: boolean
+}
+
+export interface Evento {
+  id: string
+  familia_id: string
+  nome: string
   ativo: boolean
 }
 
@@ -87,6 +98,7 @@ export interface PayloadDespesa {
   primeira_fatura: DataISO | null
   fatura_confirmada: boolean
   fatura_alterada_manual: boolean
+  evento_id?: string | null
   rateios: Rateio[]
   parcelas: ParcelaPayload[]
 }
@@ -107,6 +119,7 @@ export interface DespesaServidor {
   primeira_fatura: DataISO | null
   fatura_confirmada: boolean
   fatura_alterada_manual: boolean
+  evento_id: string | null
   criado_em: string
   atualizado_em: string
 }
