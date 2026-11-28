@@ -324,6 +324,14 @@ export default function Despesas() {
         </div>
       )}
 
+      <div className="rounded-xl bg-marca-700 p-4 text-white shadow-sm">
+        <div className="flex items-baseline justify-between gap-2 text-sm opacity-90">
+          <span>Total {soma === 'meus' ? 'meus gastos' : 'valor cheio'}</span>
+          <span className="capitalize">{rotuloMesLongo(mes)}</span>
+        </div>
+        <div className="mt-1 text-3xl font-bold tabular-nums">{formatarBRL(total)}</div>
+        {filtros.responsavelId && <div className="mt-1 text-xs opacity-90">Responsável: {nomeResp(filtros.responsavelId)}</div>}
+      </div>
       {pendentesRec.length > 0 && (
         <RecorrentesPendentes
           mes={mes}
@@ -335,14 +343,6 @@ export default function Despesas() {
           online={online}
         />
       )}
-      <div className="rounded-xl bg-marca-700 p-4 text-white shadow-sm">
-        <div className="flex items-baseline justify-between gap-2 text-sm opacity-90">
-          <span>Total {soma === 'meus' ? 'meus gastos' : 'valor cheio'}</span>
-          <span className="capitalize">{rotuloMesLongo(mes)}</span>
-        </div>
-        <div className="mt-1 text-3xl font-bold tabular-nums">{formatarBRL(total)}</div>
-        {filtros.responsavelId && <div className="mt-1 text-xs opacity-90">Responsável: {nomeResp(filtros.responsavelId)}</div>}
-      </div>
 
       {erroExclusao && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erroExclusao}</p>}
       {erroExportar && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erroExportar}</p>}

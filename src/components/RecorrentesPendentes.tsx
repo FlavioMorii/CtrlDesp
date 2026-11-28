@@ -31,7 +31,7 @@ export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos,
   const [datas, setDatas] = useState<Record<string, DataISO>>({})
   const [erro, setErro] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
-  const [aberta, setAberta] = useState(true)
+  const [aberta, setAberta] = useState(false)
   const [ocultar, setOcultar] = useState(ocultarNaoVencidas)
 
   if (pendentes.length === 0) return null
