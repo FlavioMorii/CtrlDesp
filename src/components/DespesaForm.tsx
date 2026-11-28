@@ -162,7 +162,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
   return (
     <form onSubmit={enviar} className="space-y-4">
       {dialogo}
-      <div className="grid grid-cols-[1fr_auto] gap-3">
+      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-2">
         <div>
           <label className="rotulo" htmlFor="valor">Valor</label>
           <div className="flex items-center rounded-lg border border-slate-300 bg-white px-3 focus-within:border-marca-600 focus-within:ring-2 focus-within:ring-marca-600/20">
@@ -175,7 +175,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
               enterKeyHint="next"
               autoComplete="off"
               placeholder="0,00"
-              className="w-full bg-transparent px-2 py-2 text-2xl font-semibold outline-none"
+              className="min-w-0 w-full bg-transparent px-2 py-2 text-xl font-semibold outline-none"
               value={f.valorTexto}
               onChange={(e) => set({ valorTexto: e.target.value })}
               onBlur={() => {
@@ -191,7 +191,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
             id="data"
             type="date"
             required
-            className={`campo py-3 ${dataNaoEHoje ? 'border-amber-400 bg-amber-50' : ''}`}
+            className={`campo min-w-0 px-2 py-2 text-sm ${dataNaoEHoje ? 'border-amber-400 bg-amber-50' : ''}`}
             value={f.data}
             onChange={(e) => set({ data: e.target.value, ...semFatura })}
           />

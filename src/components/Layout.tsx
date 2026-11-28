@@ -34,7 +34,7 @@ export default function Layout({ erroCadastros, banco }: { erroCadastros: string
     <div className="mx-auto flex min-h-screen max-w-4xl flex-col">
       {dialogo}
       <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-4 py-2 backdrop-blur" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
-        <h1 className="flex-1 text-lg font-bold text-marca-800">ControleDespesas</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-bold text-marca-800 sm:text-lg">ControleDespesas</h1>
         {!online && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-700">offline</span>}
         {(pendentes > 0 || erros > 0) && (
           <NavLink to="/pendencias" className="flex gap-1 text-xs">
