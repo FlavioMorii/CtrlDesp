@@ -228,17 +228,26 @@ export default function Despesas() {
         <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, 1))} aria-label="Próximo mês">›</button>
       </div>
 
+      <div className="rounded-xl bg-marca-700 px-3 py-2.5 text-white shadow-sm">
+        <div className="flex items-baseline justify-between gap-2 text-sm opacity-90">
+          <span>Total {soma === 'meus' ? 'meus gastos' : 'valor cheio'}</span>
+          <span className="capitalize">{rotuloMesLongo(mes)}</span>
+        </div>
+        <div className="mt-0.5 text-2xl font-bold tabular-nums">{formatarBRL(total)}</div>
+        {filtros.responsavelId && <div className="mt-1 text-xs opacity-90">Responsável: {nomeResp(filtros.responsavelId)}</div>}
+      </div>
+
       <div className="flex flex-wrap gap-2">
         <div className="flex overflow-hidden rounded-lg border border-slate-300 text-sm">
           {(['competencia', 'desembolso'] as const).map((v) => (
-            <button key={v} onClick={() => setVisao(v)} className={`px-3 py-1.5 ${visao === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
+            <button key={v} onClick={() => setVisao(v)} className={`px-2 py-1 text-xs ${visao === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
               {v === 'competencia' ? 'Competência' : 'Desembolso'}
             </button>
           ))}
         </div>
         <div className="flex overflow-hidden rounded-lg border border-slate-300 text-sm">
           {(['meus', 'cheio'] as const).map((v) => (
-            <button key={v} onClick={() => setSoma(v)} className={`px-3 py-1.5 ${soma === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
+            <button key={v} onClick={() => setSoma(v)} className={`px-2 py-1 text-xs ${soma === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
               {v === 'meus' ? 'Meus gastos' : 'Valor cheio'}
             </button>
           ))}
@@ -249,11 +258,11 @@ export default function Despesas() {
             Ocultar terceiros
           </label>
         )}
-        <button className={`chip ${filtrosAtivos ? 'chip-on' : 'chip-off'}`} onClick={() => setMostrarFiltros((x) => !x)}>
+        <button className={`chip text-xs py-1 ${filtrosAtivos ? 'chip-on' : 'chip-off'}`} onClick={() => setMostrarFiltros((x) => !x)}>
           Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}
         </button>
         <div className="relative ml-auto">
-          <button className="chip chip-off" onClick={() => setMenuAberto((x) => !x)} aria-haspopup="menu" aria-expanded={menuAberto}>
+          <button className="chip chip-off text-xs py-1" onClick={() => setMenuAberto((x) => !x)} aria-haspopup="menu" aria-expanded={menuAberto}>
             ⋯ Mais
           </button>
           {menuAberto && (
@@ -324,14 +333,6 @@ export default function Despesas() {
         </div>
       )}
 
-      <div className="rounded-xl bg-marca-700 p-4 text-white shadow-sm">
-        <div className="flex items-baseline justify-between gap-2 text-sm opacity-90">
-          <span>Total {soma === 'meus' ? 'meus gastos' : 'valor cheio'}</span>
-          <span className="capitalize">{rotuloMesLongo(mes)}</span>
-        </div>
-        <div className="mt-1 text-3xl font-bold tabular-nums">{formatarBRL(total)}</div>
-        {filtros.responsavelId && <div className="mt-1 text-xs opacity-90">Responsável: {nomeResp(filtros.responsavelId)}</div>}
-      </div>
       {pendentesRec.length > 0 && (
         <RecorrentesPendentes
           mes={mes}
