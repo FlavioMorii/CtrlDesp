@@ -19,6 +19,7 @@ import { novoUUID } from '../lib/uuid'
 import { rotulo, type PayloadDespesa } from '../lib/tipos'
 import DividirDespesa from './DividirDespesa'
 import PartesGrupo from './PartesGrupo'
+import { useConfirmacao } from './Confirmar'
 import PrimeiraParcela from './PrimeiraParcela'
 
 interface Props {
@@ -43,6 +44,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [siglas, setSiglas] = useState(exibirSiglas)
+  const { confirmar, dialogo } = useConfirmacao()
   const alternarSiglas = (v: boolean) => {
     setSiglas(v)
     definirExibirSiglas(v)
@@ -123,7 +125,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       setErro(r.erro)
       return
     }
-    if (avisoAntesDeSalvar && !window.confirm(avisoAntesDeSalvar)) return
+    if (avisoAntesDeSalvar && !(await confirmar(avisoAntesDeSalvar))) return
     setSalvando(true)
     try {
       await onSalvar(r.payloads, f)
@@ -138,6 +140,7 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
 
   return (
     <form onSubmit={enviar} className="space-y-4">
+      {dialogo}
       <div className="grid grid-cols-[1fr_auto] gap-3">
         <div>
           <label className="rotulo" htmlFor="valor">Valor</label>

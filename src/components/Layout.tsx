@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import type { SituacaoBanco } from '../lib/versaoBanco'
 import AtualizacaoApp from './AtualizacaoApp'
 import { sairDoApp } from '../lib/auth'
+import { useConfirmacao } from './Confirmar'
 import { useOnline } from '../lib/online'
 import { sincronizar, useContadorFila } from '../lib/sync'
 
@@ -18,6 +19,7 @@ export default function Layout({ erroCadastros, banco }: { erroCadastros: string
   const online = useOnline()
   const { pendentes, erros } = useContadorFila()
   const [sincronizando, setSincronizando] = useState(false)
+  const { confirmar, dialogo } = useConfirmacao()
 
   async function sync() {
     setSincronizando(true)
@@ -30,6 +32,7 @@ export default function Layout({ erroCadastros, banco }: { erroCadastros: string
 
   return (
     <div className="mx-auto flex min-h-screen max-w-4xl flex-col">
+      {dialogo}
       <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-4 py-2 backdrop-blur" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
         <h1 className="flex-1 text-lg font-bold text-marca-800">ControleDespesas</h1>
         {!online && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-700">offline</span>}
@@ -42,7 +45,7 @@ export default function Layout({ erroCadastros, banco }: { erroCadastros: string
         <button onClick={sync} disabled={sincronizando || !online} className="rounded-lg px-2 py-1 text-lg text-marca-800 hover:bg-marca-50 disabled:opacity-40" title="Sincronizar agora" aria-label="Sincronizar agora">
           <span className={sincronizando ? 'inline-block animate-spin' : ''}>⟳</span>
         </button>
-        <button onClick={() => void sairDoApp()} className="rounded-lg px-2 py-1 text-sm font-medium text-red-700 hover:bg-red-50" title="Sair da conta neste aparelho">
+        <button onClick={() => void sairDoApp(confirmar)} className="rounded-lg px-2 py-1 text-sm font-medium text-red-700 hover:bg-red-50" title="Sair da conta neste aparelho">
           Sair
         </button>
       </header>

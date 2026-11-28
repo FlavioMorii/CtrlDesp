@@ -16,6 +16,7 @@ import FormasPagamento from './pages/FormasPagamento'
 import Grupos from './pages/Grupos'
 import Lancar from './pages/Lancar'
 import Buscar from './pages/Buscar'
+import Graficos from './pages/Graficos'
 import Login from './pages/Login'
 import NovaSenha from './pages/NovaSenha'
 import Pendencias from './pages/Pendencias'
@@ -92,6 +93,7 @@ export default function App() {
         <Route path="grupos" element={<Grupos />} />
         <Route path="responsaveis" element={<Responsaveis />} />
         <Route path="buscar" element={<Buscar />} />
+        <Route path="graficos" element={<Graficos />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

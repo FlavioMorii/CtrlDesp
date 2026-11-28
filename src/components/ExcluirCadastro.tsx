@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useConfirmacao } from './Confirmar'
 import { buscarUsoCadastros, excluirCadastro, type TipoCadastro } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro } from '../lib/supabase'
@@ -48,6 +49,7 @@ export default function ExcluirCadastro({ tipo, id, nome, detalhe, usos, carrega
   const qc = useQueryClient()
   const [erro, setErro] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const { confirmar, dialogo } = useConfirmacao()
 
   if (carregado && usos > 0) {
     return (
@@ -58,7 +60,7 @@ export default function ExcluirCadastro({ tipo, id, nome, detalhe, usos, carrega
   }
 
   async function excluir() {
-    if (!window.confirm(`Excluir "${nome}" definitivamente?${detalhe ? `\n\n${detalhe}` : ''}`)) return
+    if (!(await confirmar(`Excluir "${nome}" definitivamente?${detalhe ? `\n\n${detalhe}` : ''}`))) return
     setErro(null)
     setOcupado(true)
     try {
@@ -75,6 +77,7 @@ export default function ExcluirCadastro({ tipo, id, nome, detalhe, usos, carrega
 
   return (
     <span className={`inline-flex flex-col ${className}`}>
+      {dialogo}
       <button type="button" className="btn-perigo py-1 text-sm" disabled={!online || ocupado || !carregado} onClick={excluir}>
         {ocupado ? 'Excluindo…' : 'Excluir'}
       </button>

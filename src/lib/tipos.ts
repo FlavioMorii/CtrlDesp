@@ -28,6 +28,8 @@ export interface Conta {
   dia_vencimento: number | null
   margem_alerta_dias: number
   ativa: boolean
+  /** Cartão adicional: id do cartão titular (mesma forma). Null = titular ou conta comum. */
+  titular_id?: string | null
 }
 
 export interface Grupo {

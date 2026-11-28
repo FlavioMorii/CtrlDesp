@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import DespesaForm from '../components/DespesaForm'
+import { useConfirmacao } from '../components/Confirmar'
 import { useCadastros } from '../lib/cadastros'
 import { buscarDespesa, despesaParaPayload } from '../lib/consultas'
 import { payloadParaForm } from '../lib/despesa'
@@ -21,6 +22,7 @@ export default function EditarDespesa() {
   const voltar = () => (location.key !== 'default' ? navigate(-1) : navigate('/despesas', { replace: true }))
   const qc = useQueryClient()
   const [erroExcluir, setErroExcluir] = useState<string | null>(null)
+  const { confirmar, dialogo } = useConfirmacao()
   const q = useQuery({ queryKey: ['despesa', id], queryFn: () => buscarDespesa(id!), enabled: !!id, staleTime: 0 })
 
   if (q.isLoading || !cad.perfil) return <p className="text-slate-500">Carregando…</p>
@@ -43,7 +45,7 @@ export default function EditarDespesa() {
 
   async function excluir() {
     const msg = d.recebidos > 0 ? `${aviso}\n\nA despesa será EXCLUÍDA.` : 'Excluir esta despesa e todas as parcelas?'
-    if (!window.confirm(msg)) return
+    if (!(await confirmar(msg))) return
     setErroExcluir(null)
     const { error } = await supabase.rpc('excluir_despesa', { p_id: d.despesa.id, p_atualizado_em: d.despesa.atualizado_em })
     if (error) {
@@ -56,6 +58,7 @@ export default function EditarDespesa() {
 
   return (
     <div className="mx-auto max-w-xl space-y-3">
+      {dialogo}
       <div className="flex items-center justify-between">
         <button className="btn-secundario px-3 py-1" onClick={voltar}>‹ Voltar</button>
         <span className="text-xs text-slate-500">

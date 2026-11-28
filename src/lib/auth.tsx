@@ -7,13 +7,13 @@ import { supabase } from './supabase'
  * Sai da conta neste aparelho e apaga o cache local (cadastros e fila).
  * Se houver lançamentos não enviados, pede confirmação: eles são perdidos ao sair.
  */
-export async function sairDoApp(): Promise<void> {
+export async function sairDoApp(confirmar: (mensagem: string) => Promise<boolean>): Promise<void> {
   const pendentes = await db.fila.count()
   const pergunta =
     pendentes > 0
       ? `Há ${pendentes} lançamento(s) ainda não enviado(s) neste aparelho. Ao sair, eles serão perdidos. Sair mesmo assim?`
       : 'Sair do app neste aparelho?'
-  if (!window.confirm(pergunta)) return
+  if (!(await confirmar(pergunta))) return
   await supabase.auth.signOut()
   await limparCache(true)
   window.location.href = '/'

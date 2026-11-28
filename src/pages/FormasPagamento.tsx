@@ -24,6 +24,7 @@ interface EdConta {
   dia_vencimento: string
   margem_alerta_dias: string
   ativa: boolean
+  titularId: string
 }
 
 /** Cadastro de formas de pagamento, cada uma com suas contas (cadastro filho). */
@@ -106,7 +107,7 @@ export default function FormasPagamento() {
   function novaConta(formaId: string) {
     setEdForma(null)
     setErro(null)
-    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true })
+    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true, titularId: '' })
   }
 
   function editarConta(c: Conta) {
@@ -115,7 +116,7 @@ export default function FormasPagamento() {
     setEdConta({
       id: c.id, formaId: c.forma_pagamento_id, nome: c.nome, sigla: c.sigla ?? '', ativa: c.ativa,
       dia_fechamento: c.dia_fechamento?.toString() ?? '', dia_vencimento: c.dia_vencimento?.toString() ?? '',
-      margem_alerta_dias: String(c.margem_alerta_dias),
+      margem_alerta_dias: String(c.margem_alerta_dias), titularId: c.titular_id ?? '',
     })
   }
 
@@ -129,17 +130,20 @@ export default function FormasPagamento() {
       return t.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null
     }
     if (!edConta.nome.trim()) return setErro('Informe o nome.')
-    if (credito && (!dia(edConta.dia_fechamento) || !dia(edConta.dia_vencimento))) return setErro('Informe os dias de fechamento e vencimento (1 a 31).')
+    // Cartão adicional recebe as datas do titular no banco, então não precisa informá-las.
+    const adicional = credito && !!edConta.titularId
+    if (credito && !adicional && (!dia(edConta.dia_fechamento) || !dia(edConta.dia_vencimento))) return setErro('Informe os dias de fechamento e vencimento (1 a 31).')
     const margem = Number(edConta.margem_alerta_dias)
-    if (credito && !(Number.isInteger(margem) && margem >= 0 && margem <= 15)) return setErro('Margem de alerta deve ser de 0 a 15 dias.')
+    if (credito && !adicional && !(Number.isInteger(margem) && margem >= 0 && margem <= 15)) return setErro('Margem de alerta deve ser de 0 a 15 dias.')
     const dados = {
       nome: edConta.nome.trim(),
       sigla: normalizarSigla(edConta.sigla),
       forma_pagamento_id: edConta.formaId,
-      dia_fechamento: credito ? dia(edConta.dia_fechamento) : null,
-      dia_vencimento: credito ? dia(edConta.dia_vencimento) : null,
-      margem_alerta_dias: credito ? margem : 3,
+      dia_fechamento: credito && !adicional ? dia(edConta.dia_fechamento) : null,
+      dia_vencimento: credito && !adicional ? dia(edConta.dia_vencimento) : null,
+      margem_alerta_dias: credito && !adicional ? margem : 3,
       ativa: edConta.ativa,
+      titular_id: credito && edConta.titularId ? edConta.titularId : null,
     }
     const ok = await executar(() =>
       edConta.id ? supabase.from('contas').update(dados).eq('id', edConta.id) : supabase.from('contas').insert(dados),
@@ -211,6 +215,9 @@ export default function FormasPagamento() {
   const formConta = (ed: EdConta, forma: FormaPagamento) => {
     const credito = forma.tipo === 'credito'
     const setC = (p: Partial<EdConta>) => setEdConta({ ...ed, ...p })
+    // Titulares disponíveis: cartões da mesma forma que não são adicionais e não são este próprio cartão.
+    const titulares = cad.contas.filter((c) => c.forma_pagamento_id === forma.id && !c.titular_id && c.id !== ed.id && c.ativa)
+    const adicional = credito && !!ed.titularId
     return (
       <form onSubmit={salvarConta} className="space-y-3 rounded-lg border border-marca-200 bg-marca-50/40 p-3">
         <CampoNomeSigla
@@ -227,16 +234,26 @@ export default function FormasPagamento() {
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="rotulo">Fechamento</label>
-              <input className="campo" inputMode="numeric" value={ed.dia_fechamento} onChange={(e) => setC({ dia_fechamento: e.target.value })} placeholder="dia" />
+              <input className="campo" inputMode="numeric" disabled={adicional} value={ed.dia_fechamento} onChange={(e) => setC({ dia_fechamento: e.target.value })} placeholder="dia" />
             </div>
             <div>
               <label className="rotulo">Vencimento</label>
-              <input className="campo" inputMode="numeric" value={ed.dia_vencimento} onChange={(e) => setC({ dia_vencimento: e.target.value })} placeholder="dia" />
+              <input className="campo" inputMode="numeric" disabled={adicional} value={ed.dia_vencimento} onChange={(e) => setC({ dia_vencimento: e.target.value })} placeholder="dia" />
             </div>
             <div>
               <label className="rotulo">Alerta (dias)</label>
-              <input className="campo" inputMode="numeric" value={ed.margem_alerta_dias} onChange={(e) => setC({ margem_alerta_dias: e.target.value })} />
+              <input className="campo" inputMode="numeric" disabled={adicional} value={ed.margem_alerta_dias} onChange={(e) => setC({ margem_alerta_dias: e.target.value })} />
             </div>
+          </div>
+        )}
+        {credito && (
+          <div>
+            <label className="rotulo" htmlFor="titular">Cartão titular</label>
+            <select id="titular" className="campo" value={ed.titularId} onChange={(e) => setC({ titularId: e.target.value })}>
+              <option value="">Nenhum (é um titular)</option>
+              {titulares.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+            </select>
+            <p className="mt-1 text-xs text-slate-500">Cartão adicional usa o fechamento, o vencimento e o alerta do titular, e a fatura é a dele.</p>
           </div>
         )}
         <label className="flex items-center gap-2 text-sm">
@@ -320,6 +337,12 @@ export default function FormasPagamento() {
                               {c.sigla && <span className="ml-1.5 rounded bg-marca-100 px-1.5 py-0.5 text-xs font-semibold text-marca-800">{c.sigla}</span>}
                               {!c.ativa && ' (inativa)'}
                             </span>
+                            {credito && c.titular_id && (
+                              <span className="block text-xs text-violet-700">adicional de {cad.contas.find((x) => x.id === c.titular_id)?.nome ?? '?'}</span>
+                            )}
+                            {credito && !c.titular_id && cad.contas.some((x) => x.titular_id === c.id) && (
+                              <span className="block text-xs text-violet-700">titular de {cad.contas.filter((x) => x.titular_id === c.id).length} adicional(is)</span>
+                            )}
                             {credito && (
                               <span className="text-xs text-slate-500">
                                 fecha dia {c.dia_fechamento}, vence dia {c.dia_vencimento} · alerta {c.margem_alerta_dias} dias

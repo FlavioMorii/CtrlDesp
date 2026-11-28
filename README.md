@@ -27,7 +27,7 @@ As rotas estão em `src/App.tsx`.
 
 1. Crie um projeto em <https://supabase.com>.
 2. No **SQL Editor**, rode, em ordem, os arquivos de `supabase/migrations/`:
-   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql`, `0008_siglas.sql`, `0009_nomes_unicos_outros.sql` e `0010_busca_historico.sql`.
+   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql`, `0008_siglas.sql`, `0009_nomes_unicos_outros.sql`, `0010_busca_historico.sql` e `0011_cartoes_titular.sql`.
    Se faltar alguma, o app mostra no topo um aviso vermelho dizendo qual arquivo rodar.
    (Com a Supabase CLI: `supabase link` e depois `supabase db push`.)
 3. Em **Authentication → Users → Add user**, crie os 2 ou 3 usuários (e-mail e senha, com "Auto Confirm User").
@@ -99,6 +99,7 @@ Windows → abrir no navegador (Edge/Chrome também permitem instalar).
 - **Atualizações do app** não recarregam a página sozinhas: aparece "Nova versão disponível — Atualizar".
 
 - **Nomes únicos** nos cadastros (grupo na família; subgrupo no grupo; forma na família; conta na forma; responsável na família), sem diferenciar maiúsculas nem espaços nas pontas. Cada grupo tem sempre um subgrupo **Outros**, criado automaticamente, que não pode ser renomeado, desativado nem excluído; nas listas ele fica por último.
+- **Cartões adicionais** apontam para um cartão titular da mesma forma. O adicional copia fechamento, vencimento e alerta do titular (o banco mantém isso sincronizado), e a fatura é vista por cartão ou por titular + adicionais.
 - Valores sempre em **centavos inteiros**. A sobra da divisão vai para a 1ª parcela.
 - A regra de fechamento/vencimento fica só em `src/lib/parcelas.ts` (`calcularFatura` / `datasDaFatura`).
 - Todo lançamento novo vai **primeiro para a fila local** (UUID gerado no aparelho) e depois é enviado.

@@ -3,13 +3,15 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { useEstadoSessao } from '../lib/estadoSessao'
-import { buscarParcelasDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
+import { buscarParcelasDoMes, intervaloDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
 import { contemTermos } from '../lib/busca'
+import { baixarCsv, buscarDespesasParaExportar, montarCsv, type NomesExport } from '../lib/exportar'
 import { cartaoConfig } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
 import { useOnline } from '../lib/online'
 import { estaNaMargem, formatarData, formatarDiaMes, hojeISO, primeiroDiaDoMes, rotuloMesFatura, rotuloMesLongo } from '../lib/parcelas'
 import { mensagemErro, supabase } from '../lib/supabase'
+import { useConfirmacao } from '../components/Confirmar'
 import type { DespesaServidor } from '../lib/tipos'
 
 interface Filtros {
@@ -31,12 +33,17 @@ export default function Despesas() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [erroExclusao, setErroExclusao] = useState<string | null>(null)
+  const [exportando, setExportando] = useState(false)
+  const [menuAberto, setMenuAberto] = useState(false)
+  const { confirmar, dialogo } = useConfirmacao()
+  const [erroExportar, setErroExportar] = useState<string | null>(null)
   // Guardados na sessão: voltar da edição mantém mês, visão e filtros.
   const [mes, setMes] = useEstadoSessao('despesas.mes', () => primeiroDiaDoMes(hojeISO()))
   const [visao, setVisao] = useEstadoSessao<Visao>('despesas.visao', 'competencia')
   const [soma, setSoma] = useEstadoSessao<FiltroValor['soma']>('despesas.soma', 'meus')
   const [filtros, setFiltros] = useEstadoSessao<Filtros>('despesas.filtros', FILTROS_VAZIOS)
   const [mostrarFiltros, setMostrarFiltros] = useEstadoSessao('despesas.mostrarFiltros', false)
+  const [agruparFaturas, setAgruparFaturas] = useEstadoSessao<'cartao' | 'titular'>('despesas.faturas', 'cartao')
 
   const q = useQuery({ queryKey: ['parcelas', visao, mes], queryFn: () => buscarParcelasDoMes(visao, mes) })
 
@@ -81,20 +88,48 @@ export default function Despesas() {
   }, [linhas])
 
   // ---- Desembolso: faturas (crédito) e demais pagamentos ----
+  // "Por cartão": uma fatura por cartão. "Por titular": o titular e os adicionais numa fatura só.
+  const titularDe = (contaId: string | null) => cad.contas.find((c) => c.id === contaId)?.titular_id ?? contaId
   const faturas = useMemo(() => {
     const m = new Map<string, LinhaParcela[]>()
     for (const p of linhas.filter((x) => x.mes_fatura)) {
-      const k = `${p.despesa.conta_id}|${p.mes_fatura}`
+      const conta = p.despesa.conta_id
+      const titularId = agruparFaturas === 'titular' ? (cad.contas.find((c) => c.id === conta)?.titular_id ?? conta) : conta
+      const k = `${titularId}|${p.mes_fatura}`
       m.set(k, [...(m.get(k) ?? []), p])
     }
     return [...m.entries()].map(([k, ps]) => ({ chave: k, parcelas: ps.sort((a, b) => b.despesa.data.localeCompare(a.despesa.data)) }))
-  }, [linhas])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linhas, agruparFaturas, cad.contas])
   const outros = linhas.filter((p) => !p.mes_fatura)
+
+  // Exporta para planilha (CSV) o mês exibido ou todo o histórico, com os mesmos nomes da tela.
+  async function exportar(todo: boolean) {
+    setExportando(true)
+    setErroExportar(null)
+    try {
+      const { ini, fim } = todo ? { ini: null, fim: null } : intervaloDoMes(mes)
+      const dados = await buscarDespesasParaExportar(ini, fim)
+      const nomes: NomesExport = {
+        grupo: nomeGrupo,
+        subgrupo: nomeSub,
+        forma: nomeForma,
+        conta: nomeConta,
+        responsavel: nomeResp,
+        lancadoPor: (id) => cad.perfis.find((p) => p.id === id)?.nome ?? '?',
+      }
+      baixarCsv(todo ? 'despesas-historico.csv' : `despesas-${mes.slice(0, 7)}.csv`, montarCsv(dados, nomes))
+    } catch (e) {
+      setErroExportar(mensagemErro(e))
+    } finally {
+      setExportando(false)
+    }
+  }
 
   // Exclui a despesa inteira (todas as parcelas), com a mesma regra da tela de edição: exige conexão.
   async function excluirDespesa(d: DespesaServidor) {
     const titulo = d.loja || nomeSub(d.subgrupo_id)
-    if (!window.confirm(`Excluir "${titulo}" de ${formatarData(d.data)} (${formatarBRL(Number(d.valor_centavos))})? Todas as parcelas serão removidas.`)) return
+    if (!(await confirmar(`Excluir "${titulo}" de ${formatarData(d.data)} (${formatarBRL(Number(d.valor_centavos))})? Todas as parcelas serão removidas.`))) return
     setErroExclusao(null)
     const { error } = await supabase.rpc('excluir_despesa', { p_id: d.id, p_atualizado_em: d.atualizado_em })
     if (error) {
@@ -157,6 +192,7 @@ export default function Despesas() {
 
   return (
     <div className="space-y-3">
+      {dialogo}
       <div className="flex items-center justify-between">
         <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, -1))} aria-label="Mês anterior">‹</button>
         <span className="flex items-center gap-2">
@@ -183,12 +219,28 @@ export default function Despesas() {
             </button>
           ))}
         </div>
-        <button className="chip chip-off" onClick={() => navigate('/buscar')}>
-          Buscar no histórico
-        </button>
         <button className={`chip ${filtrosAtivos ? 'chip-on' : 'chip-off'}`} onClick={() => setMostrarFiltros((x) => !x)}>
           Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}
         </button>
+        <div className="relative ml-auto">
+          <button className="chip chip-off" onClick={() => setMenuAberto((x) => !x)} aria-haspopup="menu" aria-expanded={menuAberto}>
+            ⋯ Mais
+          </button>
+          {menuAberto && (
+            <div role="menu" className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white text-sm shadow-lg">
+              {[
+                { rotulo: 'Buscar no histórico', acao: () => navigate('/buscar') },
+                { rotulo: 'Gráficos', acao: () => navigate('/graficos') },
+                { rotulo: 'Exportar mês (Excel)', acao: () => exportar(false), desabilitado: !online || exportando },
+                { rotulo: 'Exportar tudo (Excel)', acao: () => exportar(true), desabilitado: !online || exportando },
+              ].map((item) => (
+                <button key={item.rotulo} role="menuitem" disabled={item.desabilitado} onClick={() => { setMenuAberto(false); void item.acao() }} className="block w-full px-3 py-2 text-left hover:bg-slate-50 disabled:opacity-40">
+                  {item.rotulo}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {mostrarFiltros && (
@@ -238,15 +290,17 @@ export default function Despesas() {
         </div>
       )}
 
-      <div className="cartao flex items-baseline justify-between py-3">
-        <span className="text-sm text-slate-600">
-          Total {soma === 'meus' ? '(meus gastos)' : '(valor cheio)'}
-          {filtros.responsavelId ? ` — ${nomeResp(filtros.responsavelId)}` : ''}
-        </span>
-        <span className="text-xl font-bold tabular-nums">{formatarBRL(total)}</span>
+      <div className="rounded-xl bg-marca-700 p-4 text-white shadow-sm">
+        <div className="flex items-baseline justify-between gap-2 text-sm opacity-90">
+          <span>Total {soma === 'meus' ? 'meus gastos' : 'valor cheio'}</span>
+          <span className="capitalize">{rotuloMesLongo(mes)}</span>
+        </div>
+        <div className="mt-1 text-3xl font-bold tabular-nums">{formatarBRL(total)}</div>
+        {filtros.responsavelId && <div className="mt-1 text-xs opacity-90">Responsável: {nomeResp(filtros.responsavelId)}</div>}
       </div>
 
       {erroExclusao && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erroExclusao}</p>}
+      {erroExportar && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{erroExportar}</p>}
       {!online && <p className="text-sm text-slate-500">Sem conexão: a listagem precisa de internet.</p>}
       {q.isLoading && <p className="text-slate-500">Carregando…</p>}
       {q.error && <p className="text-red-700">{mensagemErro(q.error)}</p>}
@@ -260,8 +314,19 @@ export default function Despesas() {
 
       {visao === 'desembolso' && (
         <>
+          <div className="flex overflow-hidden self-start rounded-lg border border-slate-300 text-sm w-fit">
+            {([['cartao', 'Por cartão'], ['titular', 'Por titular + adicionais']] as const).map(([v, rotulo]) => (
+              <button key={v} onClick={() => setAgruparFaturas(v)} className={`px-3 py-1.5 ${agruparFaturas === v ? 'bg-marca-700 text-white' : 'bg-white'}`}>
+                {rotulo}
+              </button>
+            ))}
+          </div>
           {faturas.map(({ chave, parcelas }) => {
             const p0 = parcelas[0]
+            const titularId = agruparFaturas === 'titular' ? titularDe(p0.despesa.conta_id) : p0.despesa.conta_id
+            const adicionais = agruparFaturas === 'titular'
+              ? [...new Set(parcelas.map((p) => p.despesa.conta_id))].filter((id) => id !== titularId).map((id) => nomeConta(id))
+              : []
             const cheio = parcelas.reduce((s, p) => s + p.valor_centavos, 0)
             const porResp = new Map<string, number>()
             for (const r of parcelas.flatMap((p) => p.parcela_rateios)) porResp.set(r.responsavel_id, (porResp.get(r.responsavel_id) ?? 0) + r.valor_centavos)
@@ -272,7 +337,7 @@ export default function Despesas() {
                 <summary className="cursor-pointer list-none px-3 py-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="font-semibold">
-                      Fatura {nomeConta(p0.despesa.conta_id)} {rotuloMesFatura(p0.mes_fatura!)}
+                      Fatura {nomeConta(titularId)} {rotuloMesFatura(p0.mes_fatura!)}
                       <span className="ml-1 text-xs font-normal text-slate-500">vence {formatarData(p0.data_desembolso)}</span>
                     </span>
                     <span className="font-bold tabular-nums">{formatarBRL(cheio)}</span>
@@ -281,6 +346,7 @@ export default function Despesas() {
                     seus {formatarBRL(familia, false)}
                     {terceiros.map(([id, v]) => ` · a receber de ${nomeResp(id)} ${formatarBRL(v, false)}`)}
                   </div>
+                  {adicionais.length > 0 && <div className="text-xs text-violet-700">+ adicionais: {adicionais.join(', ')}</div>}
                 </summary>
                 <div className="divide-y divide-slate-100 border-t border-slate-100">
                   {parcelas.map((p) => linha([p], p.id))}

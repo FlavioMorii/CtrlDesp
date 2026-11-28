@@ -19,6 +19,7 @@ export default function Grupos() {
   const [aberto, setAberto] = useState<string | null>(null)
   const { uso, carregado, erro: erroUso } = useUsoCadastros()
   const [edGrupo, setEdGrupo] = useState<EdGrupo | null>(null)
+  const [edSub, setEdSub] = useState<{ grupoId: string; id: string | null; nome: string } | null>(null)
 
   async function executar(acao: () => PromiseLike<{ error: unknown }>): Promise<boolean> {
     setErro(null)
@@ -63,18 +64,26 @@ export default function Grupos() {
     </form>
   )
 
-  const pedirNome = (atual = '') => {
-    const n = window.prompt('Nome:', atual)?.trim()
-    return n ? n : null
-  }
-
+  // Subgrupo: formulário dentro do próprio grupo, para criar ou renomear.
   function novoSub(grupo_id: string) {
-    const nome = pedirNome()
-    if (nome) void executar(() => supabase.from('subgrupos').insert({ grupo_id, nome }))
+    setErro(null)
+    setEdSub({ grupoId: grupo_id, id: null, nome: '' })
   }
-  function renomear(tabela: 'grupos' | 'subgrupos', id: string, atual: string) {
-    const nome = pedirNome(atual)
-    if (nome && nome !== atual) void executar(() => supabase.from(tabela).update({ nome }).eq('id', id))
+  function renomearSub(s: { id: string; grupo_id: string; nome: string }) {
+    setErro(null)
+    setEdSub({ grupoId: s.grupo_id, id: s.id, nome: s.nome })
+  }
+  async function salvarSub(e: FormEvent) {
+    e.preventDefault()
+    if (!edSub) return
+    const nome = edSub.nome.trim()
+    if (!nome) return setErro('Informe o nome do subgrupo.')
+    const ok = await executar(() =>
+      edSub.id
+        ? supabase.from('subgrupos').update({ nome }).eq('id', edSub.id)
+        : supabase.from('subgrupos').insert({ grupo_id: edSub.grupoId, nome }),
+    )
+    if (ok) setEdSub(null)
   }
   function alternar(tabela: 'grupos' | 'subgrupos', id: string, ativo: boolean) {
     void executar(() => supabase.from(tabela).update({ ativo: !ativo }).eq('id', id))
@@ -87,7 +96,7 @@ export default function Grupos() {
         <button className="btn-primario py-1" disabled={!online} onClick={() => { setErro(null); setEdGrupo({ id: null, nome: '', sigla: '' }) }}>+ Grupo</button>
       </div>
       {!online && <p className="text-sm text-slate-500">Alterar cadastros exige conexão.</p>}
-      {erro && !edGrupo && <p className="text-sm text-red-700">{erro}</p>}
+      {erro && !edGrupo && !edSub && <p className="text-sm text-red-700">{erro}</p>}
       <AvisoUsoCadastros erro={erroUso} />
       {edGrupo && !edGrupo.id && <div className="cartao">{formGrupo(edGrupo)}</div>}
       <p className="text-xs text-slate-500">Itens inativos somem do lançamento, mas continuam nas despesas antigas.</p>
@@ -114,6 +123,14 @@ export default function Grupos() {
                     detalhe={subs.length ? `Os ${subs.length} subgrupo(s) deste grupo também serão excluídos.` : undefined}
                     onExcluido={() => setAberto(null)} />
                 </div>
+                {edSub?.grupoId === g.id && (
+                  <form onSubmit={salvarSub} className="flex flex-wrap items-center gap-2">
+                    <input className="campo min-w-0 flex-1" autoFocus placeholder="Nome do subgrupo (ex.: Mercado)" aria-label="Nome do subgrupo" value={edSub.nome} onChange={(e) => setEdSub({ ...edSub, nome: e.target.value })} />
+                    <button className="btn-primario py-2">{edSub.id ? 'Salvar' : 'Adicionar'}</button>
+                    <button type="button" className="btn-secundario py-2" onClick={() => { setEdSub(null); setErro(null) }}>Cancelar</button>
+                    {erro && <p className="w-full text-sm text-red-700">{erro}</p>}
+                  </form>
+                )}
                 <ul className="divide-y divide-slate-100">
                   {subs.map((s) => {
                     // "Outros" existe em todo grupo e não pode ser renomeado, desativado nem excluído.
@@ -127,7 +144,7 @@ export default function Grupos() {
                         </span>
                         {!obrigatorio && (
                           <span className="flex flex-wrap items-center justify-end gap-1">
-                            <button className="rounded px-2 py-1 text-marca-700 hover:bg-marca-50" disabled={!online} onClick={() => renomear('subgrupos', s.id, s.nome)}>Renomear</button>
+                            <button className="rounded px-2 py-1 text-marca-700 hover:bg-marca-50" disabled={!online} onClick={() => renomearSub(s)}>Renomear</button>
                             <button className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100" disabled={!online} onClick={() => alternar('subgrupos', s.id, s.ativo)}>{s.ativo ? 'Desativar' : 'Reativar'}</button>
                             <ExcluirCadastro tipo="subgrupo" id={s.id} nome={s.nome} usos={uso('subgrupo', s.id)} carregado={carregado} className="self-center" />
                           </span>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import DespesaForm from '../components/DespesaForm'
+import { useConfirmacao } from '../components/Confirmar'
 import { appInstalado, ehIOS } from '../lib/armazenamento'
 import { useCadastros } from '../lib/cadastros'
 import { payloadParaForm } from '../lib/despesa'
@@ -16,6 +17,7 @@ export default function Pendencias() {
   const online = useOnline()
   const [editando, setEditando] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const { confirmar, dialogo } = useConfirmacao()
 
   const nome = (lista: { id: string; nome: string }[], id: string | null) => lista.find((x) => x.id === id)?.nome ?? ''
 
@@ -64,7 +66,7 @@ export default function Pendencias() {
           <div className="flex flex-wrap gap-2">
             <button className="btn-secundario py-1 text-sm" onClick={() => setEditando(item.id)}>Editar</button>
             {item.status === 'erro' && <button className="btn-primario py-1 text-sm" disabled={!online} onClick={() => reenviar(item.id)}>Reenviar</button>}
-            <button className="btn-perigo py-1 text-sm" onClick={() => window.confirm('Descartar este lançamento? Ele não será enviado.') && descartar(item.id)}>
+            <button className="btn-perigo py-1 text-sm" onClick={async () => { if (await confirmar('Descartar este lançamento? Ele não será enviado.')) await descartar(item.id) }}>
               Descartar
             </button>
           </div>
@@ -75,6 +77,7 @@ export default function Pendencias() {
 
   return (
     <div className="mx-auto max-w-xl space-y-3">
+      {dialogo}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Pendências</h2>
         <button className="btn-primario py-1 text-sm" disabled={!online || fila.length === 0} onClick={sincronizarAgora}>Sincronizar agora</button>

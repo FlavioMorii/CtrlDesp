@@ -45,6 +45,7 @@ export function mensagemErro(erro: unknown): string {
     if (/responsaveis_nome_unico/.test(msg)) return 'Já existe um responsável com este nome.'
     return 'Já existe um cadastro com este nome.'
   }
+  if (/contas_titular_id_fkey/i.test(msg)) return 'Este cartão é titular de cartões adicionais. Desvincule-os antes de excluir.'
   if (/violates foreign key/i.test(msg)) return 'Este item está sendo usado em outro registro e não pode ser removido.'
   return msg
 }
