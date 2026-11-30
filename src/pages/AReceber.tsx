@@ -19,6 +19,12 @@ export default function AReceber() {
   const online = useOnline()
   const qc = useQueryClient()
   const [incluirRecebidos, setIncluirRecebidos] = useState(false)
+  // Parcelas que ainda não venceram (data de desembolso futura): ocultas por padrão.
+  const [mostrarNaoVencidas, setMostrarNaoVencidas] = useState(false)
+  // Terceiros com a lista recolhida.
+  const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set())
+  const alternarRecolhido = (id: string) =>
+    setRecolhidos((r) => { const n = new Set(r); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const [dataReceb, setDataReceb] = useState(hojeISO())
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -34,7 +40,8 @@ export default function AReceber() {
 
   // Agrupa: terceiro → fatura (crédito) ou mês (demais formas).
   const porTerceiroBlocos = new Map<string, Map<string, Bloco>>()
-  for (const it of q.data ?? []) {
+  const hoje = hojeISO()
+  for (const it of (q.data ?? []).filter((x) => mostrarNaoVencidas || x.parcela.data_desembolso <= hoje)) {
     const p = it.parcela
     const mes = p.mes_fatura ?? primeiroDiaDoMes(p.data_desembolso)
     const chave = p.mes_fatura ? `f|${p.despesa.conta_id}|${mes}` : `m|${mes}`
@@ -102,6 +109,10 @@ export default function AReceber() {
           <input type="checkbox" checked={incluirRecebidos} onChange={(e) => setIncluirRecebidos(e.target.checked)} />
           Mostrar já recebidos
         </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={mostrarNaoVencidas} onChange={(e) => setMostrarNaoVencidas(e.target.checked)} />
+          Mostrar ainda não vencidas
+        </label>
       </div>
       {!online && <p className="text-sm text-slate-500">Sem conexão: esta tela precisa de internet.</p>}
       {q.isLoading && <p className="text-slate-500">Carregando…</p>}
@@ -114,11 +125,14 @@ export default function AReceber() {
         return (
           <section key={respId} className="cartao space-y-3">
             <div className="flex items-baseline justify-between">
-              <h3 className="text-base font-semibold">{nomeResp(respId)}</h3>
+              <button type="button" onClick={() => alternarRecolhido(respId)} className="flex items-baseline gap-2 text-left" aria-expanded={!recolhidos.has(respId)}>
+                <h3 className="text-base font-semibold">{nomeResp(respId)}</h3>
+                <span className="text-xs text-slate-500">{recolhidos.has(respId) ? '▼ mostrar' : '▲ recolher'}</span>
+              </button>
               <span className="text-lg font-bold tabular-nums">{formatarBRL(saldo(todos))} em aberto</span>
             </div>
 
-            {saldo(todos) > 0 && (
+            {!recolhidos.has(respId) && saldo(todos) > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg bg-marca-50 p-2 text-sm">
                 <span>Recebeu um valor de {nomeResp(respId)}?</span>
                 <input
@@ -135,7 +149,7 @@ export default function AReceber() {
               </div>
             )}
 
-            {[...blocos.values()].sort((a, b) => a.ordem.localeCompare(b.ordem)).map((b) => {
+            {!recolhidos.has(respId) && [...blocos.values()].sort((a, b) => a.ordem.localeCompare(b.ordem)).map((b) => {
               const pendentes = b.itens.filter((i) => !i.recebido_em)
               return (
                 <div key={b.chave} className="rounded-lg border border-slate-100">

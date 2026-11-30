@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import { excluirMensagem, useMensagens } from '../lib/mensagens'
+import { dadosDePendente, excluirPendente, formDePendente, guardarPendente, type Pendente } from '../lib/pendentes'
 import type { SugestaoLancamento } from '../lib/mensagem'
 import DespesaForm from '../components/DespesaForm'
 import { useCadastros } from '../lib/cadastros'
@@ -11,6 +12,7 @@ import { lembrarEscolha, ultimaConta, ultimaForma } from '../lib/prefs'
 import { enfileirar, sincronizar, statusItem } from '../lib/sync'
 import type { Conta, FormaPagamento, PayloadDespesa } from '../lib/tipos'
 import { novoUUID } from '../lib/uuid'
+import { mensagemErro } from '../lib/supabase'
 
 type Aviso = { tipo: 'ok' | 'offline' | 'erro'; texto: string }
 
@@ -38,8 +40,9 @@ export default function Lancar() {
   const alterado = useRef(false)
   const formRef = useRef(form)
   // Vem de Mensagens: sugestão de lançamento e, se houver, a mensagem guardada que originou.
-  const origem = useLocation().state as { sugestao?: SugestaoLancamento; mensagemId?: string | null } | null
+  const origem = useLocation().state as { sugestao?: SugestaoLancamento; mensagemId?: string | null; pendente?: Pendente } | null
   const mensagemRef = useRef<string | null>(null)
+  const pendenteRef = useRef<string | null>(null)
   const mensagens = useMensagens()
   const qc = useQueryClient()
   formRef.current = form
@@ -63,9 +66,16 @@ export default function Lancar() {
   useEffect(() => {
     if (!form && cad.perfil) {
       const sug = origem?.sugestao
-      const base = novoForm(cad.formas, cad.contas, cad.perfil.responsavel_padrao_id, sug?.formaId ?? undefined, sug?.contaId ?? undefined, sug?.data)
-      mensagemRef.current = origem?.mensagemId ?? null
-      trocarForm(sug ? { ...base, valorTexto: sug.valorTexto, loja: sug.loja, qtdParcelas: sug.parcelas } : base)
+      const pend = origem?.pendente
+      if (pend) {
+        // Completar um lançamento pendente: abre com o que já foi preenchido.
+        pendenteRef.current = pend.id
+        trocarForm(formDePendente(pend, cad.perfil.responsavel_padrao_id))
+      } else {
+        const base = novoForm(cad.formas, cad.contas, cad.perfil.responsavel_padrao_id, sug?.formaId ?? undefined, sug?.contaId ?? undefined, sug?.data)
+        mensagemRef.current = origem?.mensagemId ?? null
+        trocarForm(sug ? { ...base, valorTexto: sug.valorTexto, loja: sug.loja, qtdParcelas: sug.parcelas } : base)
+      }
     }
   }, [cad.perfil, cad.formas, cad.contas, form])
 
@@ -75,11 +85,30 @@ export default function Lancar() {
     return () => clearTimeout(t)
   }, [aviso])
 
+  // Guarda o lançamento atual como pendente, sem validar, e começa outro para não perder a tela.
+  async function guardarAtual(f: FormDespesa) {
+    try {
+      await guardarPendente(dadosDePendente(f))
+      await qc.invalidateQueries({ queryKey: ['pendentes'] })
+      trocarForm(novoForm(cad.formas, cad.contas, cad.perfil?.responsavel_padrao_id ?? null))
+      setAviso({ tipo: 'ok', texto: 'Guardado como pendente para completar depois' })
+    } catch (e) {
+      setAviso({ tipo: 'erro', texto: mensagemErro(e) })
+    }
+  }
+
   async function salvar(payloads: PayloadDespesa[]) {
     // Sempre grava localmente primeiro (§8.2) e depois tenta enviar. Compra dividida = uma despesa por parte.
     for (const payload of payloads) await enfileirar(payload)
     const primeiro = payloads[0]
     lembrarEscolha(primeiro.forma_pagamento_id, primeiro.conta_id)
+    // Se o lançamento veio de um pendente, ele sai da lista de pendentes.
+    if (pendenteRef.current) {
+      const id = pendenteRef.current
+      pendenteRef.current = null
+      await excluirPendente(id).catch(() => undefined)
+      await qc.invalidateQueries({ queryKey: ['pendentes'] })
+    }
     // Se o lançamento veio de uma mensagem guardada, ela sai da lista.
     if (mensagemRef.current) {
       const id = mensagemRef.current
@@ -121,7 +150,16 @@ export default function Lancar() {
           {aviso.tipo === 'erro' && <Link to="/pendencias" className="ml-2 underline">ver</Link>}
         </div>
       )}
-      <DespesaForm key={form.id} inicial={form} textoSalvar="Salvar" onSalvar={salvar} autoFoco onAlterado={() => (alterado.current = true)} podeDividirGrupos />
+      <DespesaForm
+        key={form.id}
+        inicial={form}
+        textoSalvar="Salvar"
+        onSalvar={salvar}
+        autoFoco
+        onAlterado={() => (alterado.current = true)}
+        podeDividirGrupos
+        onGuardarPendente={guardarAtual}
+      />
     </div>
   )
 }

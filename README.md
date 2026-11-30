@@ -27,7 +27,7 @@ As rotas estão em `src/App.tsx`.
 
 1. Crie um projeto em <https://supabase.com>.
 2. No **SQL Editor**, rode, em ordem, os arquivos de `supabase/migrations/`:
-   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql`, `0008_siglas.sql`, `0009_nomes_unicos_outros.sql`, `0010_busca_historico.sql`, `0011_cartoes_titular.sql`, `0012_recebimento_parcial.sql`, `0013_mensagens.sql`, `0014_mensagens_editar.sql`, `0015_recorrentes.sql`, `0016_eventos.sql` e `0017_conferencias_saldo.sql`.
+   `0001_schema.sql`, `0002_rls.sql`, `0003_salvar_despesa.sql`, `0004_views.sql`, `0005_formas_pagamento.sql`, `0006_excluir_cadastros.sql`, `0007_versao_banco.sql`, `0008_siglas.sql`, `0009_nomes_unicos_outros.sql`, `0010_busca_historico.sql`, `0011_cartoes_titular.sql`, `0012_recebimento_parcial.sql`, `0013_mensagens.sql`, `0014_mensagens_editar.sql`, `0015_recorrentes.sql`, `0016_eventos.sql`, `0017_conferencias_saldo.sql` e `0018_lancamentos_pendentes.sql`.
    Se faltar alguma, o app mostra no topo um aviso vermelho dizendo qual arquivo rodar.
    (Com a Supabase CLI: `supabase link` e depois `supabase db push`.)
 3. Em **Authentication → Users → Add user**, crie os 2 ou 3 usuários (e-mail e senha, com "Auto Confirm User").
@@ -104,6 +104,7 @@ Windows → abrir no navegador (Edge/Chrome também permitem instalar).
 - **Despesas recorrentes** (tela Cadastros › Despesas recorrentes): o cadastro guarda o modelo do lançamento. Cada mês não confirmado é calculado a partir dele, sem gravar nada; ao confirmar (ou pular), o mês fica registrado em `recorrentes_meses`. Alterações no cadastro valem para os meses ainda não confirmados.
 - **Eventos** (Cadastros › Eventos): cada lançamento pode ter um evento, como uma viagem. Grupos marcados como "não é gasto" (ex.: recarga de tag) continuam na fatura, mas ficam fora dos totais de gastos e dos gráficos.
 - **Conferência de saldo** (Cadastros › Conferência de saldo): compara o saldo do extrato (ex.: tag) com o saldo esperado (anterior − consumo lançado). A diferença mostra recarga não lançada (entrou mais) ou pedágio sem lançar (saiu mais).
+- **Lançamentos pendentes:** compras sem todos os dados (ex.: grupo ainda não definido) são guardadas em `lancamentos_pendentes`, fora de totais e faturas, até serem completadas. Aparecem no topo da listagem de Despesas.
 - Valores sempre em **centavos inteiros**. A sobra da divisão vai para a 1ª parcela.
 - A regra de fechamento/vencimento fica só em `src/lib/parcelas.ts` (`calcularFatura` / `datasDaFatura`).
 - Todo lançamento novo vai **primeiro para a fila local** (UUID gerado no aparelho) e depois é enviado.

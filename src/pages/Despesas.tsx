@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import RecorrentesPendentes from '../components/RecorrentesPendentes'
+import PendentesLista from '../components/PendentesLista'
 import { pendentesDoMes, useRecorrentes } from '../lib/recorrentes'
 import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
@@ -190,6 +191,7 @@ export default function Despesas() {
           {(valor !== cheio || parcelaTxt) && (
             <span className={`block text-xs ${soma === 'meus' && valor !== cheio ? 'text-slate-400' : 'text-slate-500'}`}>
               {parcelaTxt}
+              {d.qtd_parcelas > 1 ? ` · compra ${formatarBRL(Number(d.valor_centavos))}` : ''}
               {valor !== cheio && soma === 'meus' && !ocultarTerc ? ` · terceiros ${formatarBRL(cheio - valor)}` : ''}
               {valor !== cheio && soma !== 'meus' ? ` de ${formatarBRL(cheio)}` : ''}
             </span>
@@ -217,6 +219,7 @@ export default function Despesas() {
   return (
     <div className="space-y-3">
       {dialogo}
+      <PendentesLista />
       <div className="flex items-center justify-between">
         <button className="btn-secundario px-3" onClick={() => setMes(mesVizinho(mes, -1))} aria-label="Mês anterior">‹</button>
         <span className="flex items-center gap-2">

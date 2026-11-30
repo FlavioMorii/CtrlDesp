@@ -32,6 +32,8 @@ interface Props {
   desabilitado?: string | null
   autoFoco?: boolean
   rodape?: React.ReactNode
+  /** Guarda o lançamento como pendente, sem validar (para completar depois). */
+  onGuardarPendente?: (form: FormDespesa) => void
   /** Chamado na primeira alteração feita pelo usuário. */
   onAlterado?: () => void
   /** Permite dividir a compra por grupo/subgrupo (só em lançamento novo). */
@@ -40,7 +42,7 @@ interface Props {
   extras?: React.ReactNode
 }
 
-export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, extras }: Props) {
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, extras, onGuardarPendente }: Props) {
   const cad = useCadastros()
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
@@ -385,6 +387,11 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
         <button type="submit" className="btn-primario flex-1 py-3 text-lg" disabled={salvando || bloqueadoFatura || !!desabilitado}>
           {salvando ? 'Salvando…' : textoSalvar}
         </button>
+        {onGuardarPendente && (
+          <button type="button" className="btn-secundario py-3" disabled={salvando} onClick={() => onGuardarPendente(f)}>
+            Guardar pendente
+          </button>
+        )}
         {rodape}
       </div>
       {bloqueadoFatura && <p className="text-center text-sm text-orange-700">Escolha a fatura da 1ª parcela para habilitar o Salvar.</p>}
