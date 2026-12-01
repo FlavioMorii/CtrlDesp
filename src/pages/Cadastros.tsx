@@ -21,6 +21,7 @@ export default function Cadastros() {
     { to: '/recorrentes', titulo: 'Despesas recorrentes', desc: 'Assinaturas e contas que se repetem todo mês' },
     { to: '/eventos', titulo: 'Eventos', desc: 'Viagens e situações para agrupar lançamentos' },
     { to: '/conferencia', titulo: 'Conferência de saldo', desc: 'Confere o saldo da tag (ou de uma conta) com o extrato' },
+    { to: '/conferencia-fatura', titulo: 'Conferência de fatura', desc: 'Confere a fatura do cartão com o CSV do banco' },
   ]
 
   return (
