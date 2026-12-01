@@ -24,6 +24,8 @@ export interface LancamentoFatura {
 export interface FaturaCsv {
   /** Primeiro dia do mês da fatura (ex.: "2027-01-01"), quando o cabeçalho traz o mês. */
   mesFatura: DataISO | null
+  /** Mês do vencimento (1º dia): é o mês em que o app lança as parcelas desta fatura. Pode diferir do título (ex.: "Fechada - Novembro" vence em dezembro). */
+  mesVencimento: DataISO | null
   cartoes: CartaoFatura[]
   lancamentos: LancamentoFatura[]
   /** Subtotal informado pelo banco no fim da lista. */
@@ -118,5 +120,7 @@ export function lerFaturaCsv(texto: string): FaturaCsv {
     }
   }
 
-  return { mesFatura, cartoes, lancamentos, subtotalCentavos: subtotal }
+  const venc = cartoes.find((c) => c.vencimento)?.vencimento ?? null
+  const mesVencimento = venc ? `${venc.slice(0, 7)}-01` : null
+  return { mesFatura, mesVencimento, cartoes, lancamentos, subtotalCentavos: subtotal }
 }

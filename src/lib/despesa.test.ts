@@ -162,3 +162,45 @@ describe('montarPayloads: partes por percentual e descrição própria', () => {
     expect(r.ok).toBe(false)
   })
 })
+
+describe('montarPayloads (parte paga com vale)', () => {
+  const compraCartao = () => ({
+    ...base(),
+    valorTexto: '100,00',
+    qtdParcelas: 1,
+    fatura: { mesFatura: '2026-12-01', confirmada: true },
+  })
+
+  it('gera a parte do cartão (total menos o vale) e a do vale, ligadas pelo mesmo compra_id', () => {
+    const r = montarPayloads({ ...compraCartao(), vale: { valorTexto: '10,00', formaId: 'outro' } }, ctx)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payloads).toHaveLength(2)
+    const [cartao, vale] = r.payloads
+    expect([cartao.valor_centavos, cartao.forma_pagamento_id, cartao.conta_id]).toEqual([9000, 'credito', 'master'])
+    expect([vale.valor_centavos, vale.forma_pagamento_id, vale.conta_id, vale.qtd_parcelas]).toEqual([1000, 'outro', null, 1])
+    expect(cartao.compra_id).toBe('id-1')
+    expect(vale.compra_id).toBe('id-1')
+    expect(vale.id).not.toBe(cartao.id)
+    expect(vale.data).toBe(cartao.data)
+    expect(vale.grupo_id).toBe(cartao.grupo_id)
+  })
+
+  it('o vale precisa ser menor que o total e ter forma', () => {
+    const grande = montarPayloads({ ...compraCartao(), vale: { valorTexto: '100,00', formaId: 'outro' } }, ctx)
+    expect(grande.ok).toBe(false)
+    const semForma = montarPayloads({ ...compraCartao(), vale: { valorTexto: '10,00', formaId: null } }, ctx)
+    expect(semForma.ok).toBe(false)
+    if (!semForma.ok) expect(semForma.erro).toContain('forma do vale')
+  })
+
+  it('não combina com a divisão por grupo', () => {
+    const r = montarPayloads({ ...compraCartao(), vale: { valorTexto: '10,00', formaId: 'outro' }, dividirGrupos: true }, ctx)
+    expect(r.ok).toBe(false)
+  })
+
+  it('compra sem vale continua com compra_id nulo', () => {
+    const r = montarPayloads(compraCartao(), ctx)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payloads[0].compra_id).toBeNull()
+  })
+})

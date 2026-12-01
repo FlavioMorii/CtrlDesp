@@ -1,5 +1,6 @@
 // Modelo do formulário de despesa e conversão para o payload de `salvar_despesa`.
 import { centavosParaInput, formatarBRL, parseBRL, parsePercentual } from './dinheiro'
+import { novoUUID } from './uuid'
 import { analisarFatura, gerarParcelas, hojeISO, type AnaliseFatura, type CartaoConfig, type DataISO } from './parcelas'
 import { calcularRateio, percentualEmCentavos, ratearParcelas, type EntradaDivisao } from './rateio'
 import type { Conta, FormaPagamento, PayloadDespesa } from './tipos'
@@ -42,6 +43,12 @@ export function centavosDaParte(p: ParteForm, totalCentavos: number | null): num
   return parseBRL(p.valorTexto)
 }
 
+/** Parte da compra paga com outra forma sem conta (ex.: vale-presente, cashback). */
+export interface ValeForm {
+  valorTexto: string
+  formaId: string | null
+}
+
 export interface FormDespesa {
   id: string
   atualizadoEmEsperado: string | null
@@ -61,6 +68,10 @@ export interface FormDespesa {
   eventoId?: string | null
   /** Opcionais: só existem na tela de lançamento novo. */
   dividirGrupos?: boolean
+  /** Valor pago com vale/cashback: a outra parte da compra vai para a forma escolhida. */
+  vale?: ValeForm
+  /** Compra à qual a despesa pertence (quando é parte de uma compra paga em mais de uma forma). */
+  compraId?: string | null
   partes?: ParteForm[]
 }
 
@@ -191,6 +202,7 @@ export function montarPayload(form: FormDespesa, ctx: CtxFormas): ResultadoPaylo
       fatura_confirmada: credito && form.fatura.confirmada,
       fatura_alterada_manual: alterada,
       evento_id: form.eventoId ?? null,
+      compra_id: form.compraId ?? null,
       rateios: rateio.rateios,
       parcelas: parcelas.map((p, i) => ({ ...p, rateios: matriz[i] })),
     },
@@ -203,7 +215,41 @@ export type ResultadoPayloads = { ok: true; payloads: PayloadDespesa[] } | { ok:
  * Um lançamento, ou vários quando a compra é dividida por grupo/subgrupo (uma despesa por parte).
  * As partes têm de somar exatamente o valor total da compra.
  */
+/** Compra paga em parte com vale: duas despesas ligadas por compra_id (a do cartão leva o total menos o vale). */
+function montarComVale(form: FormDespesa, ctx: CtxFormas, vale: ValeForm): ResultadoPayloads {
+  const total = parseBRL(form.valorTexto)
+  if (total === null || total <= 0) return { ok: false, erro: 'Informe o valor total da compra.' }
+  const valorVale = parseBRL(vale.valorTexto)
+  if (valorVale === null || valorVale <= 0) return { ok: false, erro: 'Informe o valor pago com vale.' }
+  if (valorVale >= total) return { ok: false, erro: 'O valor pago com vale precisa ser menor que o total da compra.' }
+  if (!vale.formaId) return { ok: false, erro: 'Escolha a forma do vale.' }
+  const compraId = form.id
+  const cartao = montarPayload({ ...form, vale: undefined, compraId, valorTexto: centavosParaInput(total - valorVale) }, ctx)
+  if (!cartao.ok) return { ok: false, erro: `Parte no pagamento principal: ${cartao.erro}` }
+  const outra = montarPayload(
+    {
+      ...form,
+      vale: undefined,
+      id: novoUUID(),
+      compraId,
+      formaId: vale.formaId,
+      contaId: null,
+      qtdParcelas: 1,
+      fatura: { mesFatura: null, confirmada: false },
+      valorTexto: centavosParaInput(valorVale),
+      divisoes: [],
+    },
+    ctx,
+  )
+  if (!outra.ok) return { ok: false, erro: `Parte paga com vale: ${outra.erro}` }
+  return { ok: true, payloads: [cartao.payload, outra.payload] }
+}
+
 export function montarPayloads(form: FormDespesa, ctx: CtxFormas): ResultadoPayloads {
+  if (form.vale) {
+    if (form.dividirGrupos) return { ok: false, erro: 'Não dá para dividir por grupo e pagar com vale na mesma compra.' }
+    return montarComVale(form, ctx, form.vale)
+  }
   if (!form.dividirGrupos) {
     const r = montarPayload(form, ctx)
     return r.ok ? { ok: true, payloads: [r.payload] } : r
@@ -270,6 +316,7 @@ export function payloadParaForm(p: PayloadDespesa, responsavelPadraoUsuario: str
     loja: p.loja ?? '',
     descricao: p.descricao ?? '',
     eventoId: p.evento_id ?? null,
+    compraId: p.compra_id ?? null,
     fatura: { mesFatura: p.primeira_fatura, confirmada: p.primeira_fatura !== null },
     responsavelPadraoId: padrao,
     divisoes: p.rateios

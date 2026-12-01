@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
-import { completarCentavos, parseBRL } from '../lib/dinheiro'
+import { completarCentavos, formatarBRL, parseBRL } from '../lib/dinheiro'
 import {
   analiseDoForm,
   cartaoConfig,
@@ -70,6 +70,8 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
 
   const ctx = cad
   const formas = cad.formas.filter((x) => x.ativo || x.id === inicial.formaId)
+  // Formas usadas para a parte paga com vale: à vista e sem conta (ex.: Vale-presente / cashback).
+  const formasVale = cad.formas.filter((x) => x.ativo && x.tipo === 'avista' && !x.exige_conta)
   const forma = formaDe(ctx, f.formaId)
   const credito = forma?.tipo === 'credito'
   const exigeConta = forma?.exige_conta ?? true
@@ -114,7 +116,13 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
     }
     const primeira: ParteForm = { id: novoUUID(), modo: 'valor', valorTexto: '', descricao: f.descricao, grupoId: f.grupoId, subgrupoId: f.subgrupoId, divisoes: f.divisoes }
     const segunda: ParteForm = { id: novoUUID(), modo: 'valor', valorTexto: '', descricao: '', grupoId: null, subgrupoId: null, divisoes: [] }
-    set({ dividirGrupos: true, partes: [primeira, segunda] })
+    set({ dividirGrupos: true, partes: [primeira, segunda], vale: undefined })
+  }
+
+  // Parte paga com vale/cashback: abre o campo do valor e da forma, ou tira.
+  function alternarVale() {
+    if (f.vale) return set({ vale: undefined })
+    set({ vale: { valorTexto: '', formaId: formasVale[0]?.id ?? null } })
   }
 
   // Trocar o responsável padrão vale para a compra inteira; tira dos rateios quem virou o padrão.
@@ -314,10 +322,55 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       )}
 
       {podeDividirGrupos && !inicial.atualizadoEmEsperado && (
-        <div className="-mt-2 text-right">
+        <div className="-mt-2 flex flex-wrap justify-end gap-x-4 gap-y-1 text-right">
+          {!f.dividirGrupos && (
+            <button type="button" className="text-sm text-marca-700 underline" onClick={alternarVale}>
+              {f.vale ? 'Não pagar com vale' : 'Parte paga com vale/cashback'}
+            </button>
+          )}
           <button type="button" className="text-sm text-marca-700 underline" onClick={alternarDividirGrupos}>
             {f.dividirGrupos ? 'Não dividir por grupo' : 'Dividir por grupo/subgrupo'}
           </button>
+        </div>
+      )}
+
+      {f.vale && (
+        <div className="space-y-2 rounded-lg bg-marca-50 p-3 text-sm">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="rotulo" htmlFor="vale-valor">Pago com vale/cashback</label>
+              <input
+                id="vale-valor"
+                className="campo"
+                inputMode="decimal"
+                placeholder="0,00"
+                value={f.vale.valorTexto}
+                onChange={(e) => set({ vale: { ...f.vale!, valorTexto: e.target.value } })}
+              />
+            </div>
+            <div>
+              <span className="rotulo">No cartão (ou outra forma)</span>
+              <div className="campo bg-white tabular-nums text-slate-700">
+                {valorCentavos !== null && parseBRL(f.vale.valorTexto) !== null
+                  ? formatarBRL(valorCentavos - (parseBRL(f.vale.valorTexto) ?? 0))
+                  : '—'}
+              </div>
+            </div>
+          </div>
+          <div>
+            <span className="rotulo">Forma do vale</span>
+            {formasVale.length === 0 ? (
+              <p className="text-xs text-amber-700">Cadastre uma forma à vista sem conta (ex.: Vale-presente / cashback) em Formas de pagamento.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {formasVale.map((x) => (
+                  <button key={x.id} type="button" onClick={() => set({ vale: { ...f.vale!, formaId: x.id } })} className={`chip ${f.vale?.formaId === x.id ? 'chip-on' : 'chip-off'}`}>
+                    {x.nome}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

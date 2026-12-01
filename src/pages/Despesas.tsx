@@ -12,6 +12,7 @@ import { baixarCsv, buscarDespesasParaExportar, montarCsv, type NomesExport } fr
 import { definirOcultarTerceiros, ocultarTerceiros } from '../lib/prefs'
 import { cartaoConfig } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
+import { unirPartesDaCompra } from '../lib/compras'
 import { useOnline } from '../lib/online'
 import { estaNaMargem, formatarData, formatarDiaMes, hojeISO, primeiroDiaDoMes, rotuloMesFatura, rotuloMesLongo } from '../lib/parcelas'
 import { mensagemErro, supabase } from '../lib/supabase'
@@ -95,7 +96,7 @@ export default function Despesas() {
   const porDespesa = useMemo(() => {
     const m = new Map<string, LinhaParcela[]>()
     for (const p of linhas) m.set(p.despesa.id, [...(m.get(p.despesa.id) ?? []), p])
-    return [...m.values()].sort((a, b) => b[0].despesa.data.localeCompare(a[0].despesa.data) || b[0].despesa.criado_em.localeCompare(a[0].despesa.criado_em))
+    return unirPartesDaCompra([...m.values()]).sort((a, b) => b[0].despesa.data.localeCompare(a[0].despesa.data) || b[0].despesa.criado_em.localeCompare(a[0].despesa.criado_em))
   }, [linhas])
 
   // ---- Desembolso: faturas (crédito) e demais pagamentos ----
@@ -138,21 +139,29 @@ export default function Despesas() {
   }
 
   // Exclui a despesa inteira (todas as parcelas), com a mesma regra da tela de edição: exige conexão.
-  async function excluirDespesa(d: DespesaServidor) {
+  async function excluirDespesa(d: DespesaServidor, junto: DespesaServidor[] = []) {
     const titulo = d.loja || nomeSub(d.subgrupo_id)
-    if (!(await confirmar(`Excluir "${titulo}" de ${formatarData(d.data)} (${formatarBRL(Number(d.valor_centavos))})? Todas as parcelas serão removidas.`))) return
+    const aviso = junto.length > 0 ? ' A outra parte da compra (ex.: vale) também será excluída.' : ''
+    if (!(await confirmar(`Excluir "${titulo}" de ${formatarData(d.data)} (${formatarBRL(Number(d.valor_centavos))})? Todas as parcelas serão removidas.${aviso}`))) return
     setErroExclusao(null)
-    const { error } = await supabase.rpc('excluir_despesa', { p_id: d.id, p_atualizado_em: d.atualizado_em })
-    if (error) {
-      setErroExclusao(mensagemErro(error))
-      return
+    for (const x of [d, ...junto]) {
+      const { error } = await supabase.rpc('excluir_despesa', { p_id: x.id, p_atualizado_em: x.atualizado_em })
+      if (error) {
+        setErroExclusao(mensagemErro(error))
+        break
+      }
     }
     await qc.invalidateQueries({ queryKey: ['parcelas'] })
   }
 
   const linha = (grupo: LinhaParcela[], chave: string) => {
     const p0 = grupo[0]
-    const d = p0.despesa
+    // Partes da mesma compra (ex.: cartão + vale) saem numa linha só; a principal é a do cartão.
+    const despesas = [...new Map(grupo.map((p) => [p.despesa.id, p.despesa])).values()]
+    const d = despesas.find((x) => x.conta_id) ?? despesas[0]
+    const outras = despesas.filter((x) => x.id !== d.id)
+    const valorDe = (x: DespesaServidor) => grupo.filter((p) => p.despesa.id === x.id).reduce((s, p) => s + valorConsiderado(p, filtroValor, tipos), 0)
+    const valorCompra = despesas.reduce((s, x) => s + Number(x.valor_centavos), 0)
     const valor = grupo.reduce((s, p) => s + valorConsiderado(p, filtroValor, tipos), 0)
     const cheio = grupo.reduce((s, p) => s + p.valor_centavos, 0)
     const terceiros = grupo.flatMap((p) => p.parcela_rateios).some((r) => tipos.get(r.responsavel_id) === 'terceiro')
@@ -172,6 +181,11 @@ export default function Despesas() {
             {proxima(p0) && <span className="ml-1 text-xs text-orange-600" title="Próxima ao fechamento">⚠</span>}
             {terceiros && <span className="ml-1 text-xs text-sky-700" title="Dividida com terceiros">⇆</span>}
           </span>
+          {outras.length > 0 && (
+            <span className="block truncate text-xs text-slate-500">
+              {[d, ...outras].map((x) => `${nomeForma(x.forma_pagamento_id)} ${formatarBRL(valorDe(x))}`).join(' + ')}
+            </span>
+          )}
           <span className="block truncate text-xs text-slate-500">
             {nomeGrupo(d.grupo_id)} › {nomeSub(d.subgrupo_id)} · {nomeForma(d.forma_pagamento_id)}
             {d.conta_id ? ` · ${nomeConta(d.conta_id)}` : ''}
@@ -191,7 +205,7 @@ export default function Despesas() {
           {(valor !== cheio || parcelaTxt) && (
             <span className={`block text-xs ${soma === 'meus' && valor !== cheio ? 'text-slate-400' : 'text-slate-500'}`}>
               {parcelaTxt}
-              {d.qtd_parcelas > 1 ? ` · compra ${formatarBRL(Number(d.valor_centavos))}` : ''}
+              {d.qtd_parcelas > 1 ? ` · compra ${formatarBRL(valorCompra)}` : ''}
               {valor !== cheio && soma === 'meus' && !ocultarTerc ? ` · terceiros ${formatarBRL(cheio - valor)}` : ''}
               {valor !== cheio && soma !== 'meus' ? ` de ${formatarBRL(cheio)}` : ''}
             </span>
@@ -200,7 +214,7 @@ export default function Despesas() {
       </button>
         <button
           type="button"
-          onClick={() => excluirDespesa(d)}
+          onClick={() => excluirDespesa(d, outras)}
           disabled={!online}
           className="px-3 text-lg text-red-600 hover:bg-red-50 disabled:opacity-30"
           title={online ? 'Excluir despesa' : 'Excluir exige conexão'}

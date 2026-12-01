@@ -104,6 +104,7 @@ export function despesaParaPayload(d: DespesaCompleta): PayloadDespesa {
     fatura_confirmada: x.fatura_confirmada,
     fatura_alterada_manual: x.fatura_alterada_manual,
     evento_id: x.evento_id ?? null,
+    compra_id: x.compra_id ?? null,
     rateios: d.rateios.map((r) => ({ responsavel_id: r.responsavel_id, valor_centavos: Number(r.valor_centavos) })),
     parcelas: [],
   }

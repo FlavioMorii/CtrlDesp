@@ -99,6 +99,8 @@ export interface PayloadDespesa {
   fatura_confirmada: boolean
   fatura_alterada_manual: boolean
   evento_id?: string | null
+  /** Liga as partes de uma compra paga em mais de uma forma (ex.: cartão + vale). */
+  compra_id?: string | null
   rateios: Rateio[]
   parcelas: ParcelaPayload[]
 }
@@ -120,6 +122,7 @@ export interface DespesaServidor {
   fatura_confirmada: boolean
   fatura_alterada_manual: boolean
   evento_id: string | null
+  compra_id?: string | null
   criado_em: string
   atualizado_em: string
 }
