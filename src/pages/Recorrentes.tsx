@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import DespesaForm from '../components/DespesaForm'
 import { useConfirmacao } from '../components/Confirmar'
@@ -28,6 +28,16 @@ export default function Recorrentes() {
   const [erro, setErro] = useState<string | null>(null)
   const padrao = cad.perfil?.responsavel_padrao_id ?? null
   const hoje = hojeISO()
+  // Ao editar, a tela rola até o formulário (ele fica no alto, e o botão ficava na lista).
+  const formRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (edicao) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [edicao])
+  // Ordem da lista: pelo dia do mês previsto ou pelo nome.
+  const [ordem, setOrdem] = useState<'dia' | 'nome'>('dia')
+  const lista = [...(data?.recorrentes ?? [])].sort((a, b) =>
+    ordem === 'dia' ? a.dia_do_mes - b.dia_do_mes || a.nome.localeCompare(b.nome, 'pt-BR') : a.nome.localeCompare(b.nome, 'pt-BR'),
+  )
 
   function novo() {
     setErro(null)
@@ -105,7 +115,7 @@ export default function Recorrentes() {
       {erro && <p className="text-sm text-red-700">{erro}</p>}
 
       {edicao ? (
-        <section className="cartao space-y-3">
+        <section ref={formRef} className="cartao space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">{edicao.rec ? 'Editar recorrência' : 'Nova recorrência'}</h3>
             <button className="btn-secundario px-3 py-1 text-sm" onClick={() => setEdicao(null)}>Cancelar</button>
@@ -126,7 +136,14 @@ export default function Recorrentes() {
       {data && data.recorrentes.length === 0 && !edicao && (
         <p className="text-center text-sm text-slate-500">Nenhuma recorrência cadastrada.</p>
       )}
-      {(data?.recorrentes ?? []).map((r) => {
+      {(data?.recorrentes.length ?? 0) > 1 && (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-slate-600">Ordenar por:</span>
+          <button type="button" onClick={() => setOrdem('dia')} className={`chip ${ordem === 'dia' ? 'chip-on' : 'chip-off'}`}>Dia de vencimento</button>
+          <button type="button" onClick={() => setOrdem('nome')} className={`chip ${ordem === 'nome' ? 'chip-on' : 'chip-off'}`}>Nome</button>
+        </div>
+      )}
+      {lista.map((r) => {
         const encerrada = r.fim !== null && r.fim < mesDe(hoje)
         const status = encerrada ? 'encerrada' : r.ativo ? 'ativa' : 'pausada'
         return (

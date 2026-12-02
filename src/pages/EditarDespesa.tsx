@@ -19,7 +19,13 @@ export default function EditarDespesa() {
   const navigate = useNavigate()
   const location = useLocation()
   // Volta para a tela anterior do app; se a página foi aberta direto (link/recarga), vai para a lista.
-  const voltar = () => (location.key !== 'default' ? navigate(-1) : navigate('/despesas', { replace: true }))
+  // Quem chama pode pedir outra volta (ex.: Conferência de fatura), que tem de receber a tela de novo depois de salvar.
+  const retornar = (location.state as { retornar?: string } | null)?.retornar
+  const voltar = () => {
+    if (retornar) navigate(retornar)
+    else if (location.key !== 'default') navigate(-1)
+    else navigate('/despesas', { replace: true })
+  }
   const qc = useQueryClient()
   const [erroExcluir, setErroExcluir] = useState<string | null>(null)
   const { confirmar, dialogo } = useConfirmacao()

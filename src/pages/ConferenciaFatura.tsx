@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import {
   alertasVencimento,
+  buscarLogConferencias,
+  registrarProcessamento,
   buscarIgnorados,
   buscarLancamentosApp,
   buscarVinculos,
@@ -42,6 +45,9 @@ export default function ConferenciaFatura() {
   const navigate = useNavigate()
   // O arquivo fica na sessão: ao ir lançar uma compra e voltar, não é preciso escolher de novo.
   const [texto, setTexto] = useEstadoSessao<string | null>('conferencia-fatura-csv', null)
+  const [nomeArq, setNomeArq] = useEstadoSessao<string>('conferencia-fatura-nome', '')
+  const qc = useQueryClient()
+  const logQ = useQuery({ queryKey: ['conferencias-log'], queryFn: buscarLogConferencias, enabled: online })
   const fatura: FaturaCsv | null = useMemo(() => (texto ? lerFaturaCsv(texto) : null), [texto])
   const [resultado, setResultado] = useState<ResultadoFatura | null>(null)
   // Vínculos salvos (feitos à mão nesta ou em conferências anteriores).
@@ -61,6 +67,16 @@ export default function ConferenciaFatura() {
   const cartoesCadastrados = cad.contas.filter((c) => c.ultimos_digitos)
   const finaisCadastrados = new Set(cartoesCadastrados.map((c) => c.ultimos_digitos as string))
 
+  // Ao voltar de outra tela (ex.: depois de lançar ou alterar uma compra), refaz a conferência com o arquivo guardado.
+  const autoRodou = useRef(false)
+  useEffect(() => {
+    if (!autoRodou.current && texto && online && cad.contas.length > 0) {
+      autoRodou.current = true
+      void comparar()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [texto, online, cad.contas.length])
+
   async function escolherArquivo(arquivo: File | undefined) {
     setErro(null)
     setResultado(null)
@@ -73,6 +89,7 @@ export default function ConferenciaFatura() {
       if (!f.mesFatura) throw new Error('Não encontrei o mês da fatura no arquivo ("Fatura Aberta - Mês/Ano").')
       if (f.lancamentos.length === 0) throw new Error('Não encontrei a lista de lançamentos no arquivo.')
       setTexto(novo)
+      setNomeArq(arquivo.name)
     } catch (e) {
       setErro(mensagemErro(e))
     }
@@ -89,7 +106,15 @@ export default function ConferenciaFatura() {
       const [lancApp, salvos, ign] = await Promise.all([buscarLancamentosApp(mesApp, contas), buscarVinculos(), buscarIgnorados()])
       setVinculos(salvos)
       setIgnorados(ign)
-      setResultado(compararFatura(fatura, lancApp, finaisCadastrados, salvos, new Set(ign.map((i) => i.chave_extrato))))
+      const r = compararFatura(fatura, lancApp, finaisCadastrados, salvos, new Set(ign.map((i) => i.chave_extrato)))
+      setResultado(r)
+      // Log do processamento: quem comparou, quando e o resultado.
+      try {
+        await registrarProcessamento(nomeArq, fatura, r)
+        await qc.invalidateQueries({ queryKey: ['conferencias-log'] })
+      } catch (e) {
+        setErro(`Conferência feita, mas o log não foi gravado: ${mensagemErro(e)}`)
+      }
       setEscolhendo(null)
       setPedido(null)
     } catch (e) {
@@ -165,8 +190,9 @@ export default function ConferenciaFatura() {
   }
 
   function criarLancamento(l: LancamentoFatura) {
-    const sugestao = lancamentoParaSugestao(l, cartoesCadastrados.map((c) => ({ id: c.id, ultimos_digitos: c.ultimos_digitos, forma_pagamento_id: c.forma_pagamento_id })))
-    navigate('/', { state: { sugestao } })
+    const mesApp = (fatura?.mesVencimento ?? fatura?.mesFatura) as string
+    const sugestao = lancamentoParaSugestao(l, cartoesCadastrados.map((c) => ({ id: c.id, ultimos_digitos: c.ultimos_digitos, forma_pagamento_id: c.forma_pagamento_id })), mesApp)
+    navigate('/', { state: { sugestao, retornar: '/conferencia-fatura' } })
   }
 
   const somaConfere = fatura && fatura.subtotalCentavos !== null
@@ -327,6 +353,7 @@ export default function ConferenciaFatura() {
                       <div className="flex justify-between gap-2">
                         <span className="min-w-0 truncate">
                           {formatarDiaMes(l.data)} · {l.descricao} {l.parcela ? `(${l.parcela.numero}/${l.parcela.total})` : ''} · final {l.final}
+                          {l.parcela && l.parcela.total > 1 ? ` · total estimado ${formatarBRL(l.valorCentavos * l.parcela.total)}` : ''}
                         </span>
                         <span className="shrink-0 tabular-nums">{formatarBRL(l.valorCentavos)}</span>
                       </div>
@@ -362,7 +389,7 @@ export default function ConferenciaFatura() {
                           <option value="" disabled>Escolha o lançamento do app…</option>
                           {resultado.naoNoExtrato.map((a, j) => (
                             <option key={a.id} value={j}>
-                              {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total})` : ''} · final {a.final} · {formatarBRL(a.valorCentavos)}
+                              {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total}) · total ${formatarBRL(a.valorCompraCentavos)}` : ''} · final {a.final} · {formatarBRL(a.valorCentavos)}
                             </option>
                           ))}
                         </select>
@@ -385,16 +412,24 @@ export default function ConferenciaFatura() {
                       <div className="flex justify-between gap-2">
                         <span className="min-w-0 truncate">
                           {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total})` : ''} · final {a.final}
+                          {a.total > 1 ? ` · total ${formatarBRL(a.valorCompraCentavos)}` : ''}
                         </span>
                         <span className="shrink-0 tabular-nums">{formatarBRL(a.valorCentavos)}</span>
                       </div>
-                      <div>
+                      <div className="flex flex-wrap gap-2">
                         <button
                           className="btn-secundario py-1 text-xs"
                           disabled={ocupado || !online || !resultado.naoLancados.length}
                           onClick={() => setEscolhendo(aberto ? null : { app: a })}
                         >
                           {aberto ? 'Cancelar vínculo' : 'Vincular a uma linha do extrato'}
+                        </button>
+                        <button
+                          className="btn-secundario py-1 text-xs"
+                          disabled={ocupado || !online}
+                          onClick={() => navigate(`/despesas/${a.despesaId}`, { state: { retornar: '/conferencia-fatura' } })}
+                        >
+                          Alterar lançamento
                         </button>
                       </div>
                       {aberto && (
@@ -422,6 +457,24 @@ export default function ConferenciaFatura() {
             </div>
           )}
         </div>
+      )}
+      {logQ.data && logQ.data.length > 0 && (
+        <details className="cartao text-sm">
+          <summary className="cursor-pointer font-semibold">Histórico de processamentos ({logQ.data.length})</summary>
+          <ul className="mt-2 divide-y divide-slate-100">
+            {logQ.data.map((p) => (
+              <li key={p.id} className="space-y-0.5 py-1.5 text-xs text-slate-600">
+                <div className="font-medium text-slate-800">
+                  {p.nome_arquivo} · {new Date(p.criado_em).toLocaleString('pt-BR')}
+                </div>
+                <div>
+                  fatura {p.mes_fatura ? rotuloMesFatura(p.mes_fatura) : '—'}, vence {p.mes_vencimento ? rotuloMesFatura(p.mes_vencimento) : '—'} · {p.linhas} linhas ·{' '}
+                  {p.conferidos} conferem · {p.nao_lancados} no extrato não lançadas · {p.nao_no_extrato} lançadas não no extrato · {p.ignorados} ignoradas
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   )

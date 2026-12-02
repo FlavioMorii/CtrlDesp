@@ -18,6 +18,7 @@ const app = (p: Partial<LancamentoApp> & Pick<LancamentoApp, 'id' | 'final' | 'v
   data: '2026-11-01',
   loja: null,
   mesFatura: '2027-01-01',
+  valorCompraCentavos: p.valorCentavos,
   ...p,
 })
 
@@ -93,13 +94,14 @@ describe('divergências e sugestão de lançamento', () => {
   })
 
   it('sugestão a partir da linha do extrato, com parcela estimada pelo total', () => {
-    const s = lancamentoParaSugestao(parcelada, [{ id: 'c1', ultimos_digitos: '1111', forma_pagamento_id: 'credito' }])
-    expect(s).toMatchObject({ valorTexto: '75,00', data: '2026-11-27', loja: 'Loja D', formaId: 'credito', contaId: 'c1', parcelas: 3 })
+    // Parcela 2 de 3 cai na fatura de janeiro/2027: a 1ª parcela é a de dezembro/2026.
+    const s = lancamentoParaSugestao(parcelada, [{ id: 'c1', ultimos_digitos: '1111', forma_pagamento_id: 'credito' }], '2027-01-01')
+    expect(s).toMatchObject({ valorTexto: '75,00', data: '2026-11-27', loja: 'Loja D', formaId: 'credito', contaId: 'c1', parcelas: 3, primeiraFatura: '2026-12-01' })
     expect(s.avisos.some((x) => x.includes('Parcela 2 de 3'))).toBe(true)
   })
 
   it('sugestão sem cartão cadastrado avisa e deixa forma e conta vazias', () => {
-    const s = lancamentoParaSugestao(l, [])
+    const s = lancamentoParaSugestao(l, [], '2027-01-01')
     expect(s).toMatchObject({ formaId: null, contaId: null, parcelas: 1, valorTexto: '40,00' })
     expect(s.avisos[0]).toContain('1111')
   })

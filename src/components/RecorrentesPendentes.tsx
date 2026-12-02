@@ -38,7 +38,10 @@ export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos,
 
   // Previsto = dia do cadastro dentro do mês. "Vencida" quando esse dia já chegou.
   const vencida = (r: Recorrente) => dataDaOcorrencia(r, mes) <= hoje
-  const visiveis = ocultar ? pendentes.filter(vencida) : pendentes
+  // Ordenadas pela data prevista de pagamento (e depois pelo nome).
+  const visiveis = (ocultar ? pendentes.filter(vencida) : pendentes)
+    .slice()
+    .sort((a, b) => dataDaOcorrencia(a, mes).localeCompare(dataDaOcorrencia(b, mes)) || a.nome.localeCompare(b.nome, 'pt-BR'))
   const ocultas = pendentes.length - visiveis.length
 
   const valorInicial = (r: Recorrente) => valores[r.id] ?? (r.tipo === 'fixo' ? centavosParaInput(r.valor_centavos) : '')

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { excluirMensagem, useMensagens } from '../lib/mensagens'
 import { dadosDePendente, excluirPendente, formDePendente, guardarPendente, type Pendente } from '../lib/pendentes'
 import type { SugestaoLancamento } from '../lib/mensagem'
@@ -40,7 +40,8 @@ export default function Lancar() {
   const alterado = useRef(false)
   const formRef = useRef(form)
   // Vem de Mensagens: sugestão de lançamento e, se houver, a mensagem guardada que originou.
-  const origem = useLocation().state as { sugestao?: SugestaoLancamento; mensagemId?: string | null; pendente?: Pendente } | null
+  const origem = useLocation().state as { sugestao?: SugestaoLancamento; mensagemId?: string | null; pendente?: Pendente; retornar?: string } | null
+  const navigate = useNavigate()
   const mensagemRef = useRef<string | null>(null)
   const pendenteRef = useRef<string | null>(null)
   const mensagens = useMensagens()
@@ -74,7 +75,8 @@ export default function Lancar() {
       } else {
         const base = novoForm(cad.formas, cad.contas, cad.perfil.responsavel_padrao_id, sug?.formaId ?? undefined, sug?.contaId ?? undefined, sug?.data)
         mensagemRef.current = origem?.mensagemId ?? null
-        trocarForm(sug ? { ...base, valorTexto: sug.valorTexto, loja: sug.loja, qtdParcelas: sug.parcelas } : base)
+        // Sugestão do extrato traz a fatura da 1ª parcela: a parcela cai na fatura certa.
+        trocarForm(sug ? { ...base, valorTexto: sug.valorTexto, loja: sug.loja, qtdParcelas: sug.parcelas, fatura: sug.primeiraFatura ? { mesFatura: sug.primeiraFatura, confirmada: true } : base.fatura } : base)
       }
     }
   }, [cad.perfil, cad.formas, cad.contas, form])
@@ -121,6 +123,11 @@ export default function Lancar() {
     await sincronizar()
     const itens = await Promise.all(payloads.map((p) => statusItem(p.id)))
     const comErro = itens.find((i) => i?.status === 'erro')
+    // Veio de outra tela (ex.: Conferência de fatura): volta para ela depois de salvar, para seguir o tratamento.
+    if (origem?.retornar && !comErro) {
+      navigate(origem.retornar)
+      return
+    }
     const sufixo = payloads.length > 1 ? ` (${payloads.length} partes)` : ''
     if (comErro) setAviso({ tipo: 'erro', texto: `Não foi aceito pelo servidor: ${comErro.erro}` })
     else if (itens.some(Boolean)) setAviso({ tipo: 'offline', texto: `Salvo offline${sufixo}` })

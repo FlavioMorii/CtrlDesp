@@ -98,3 +98,19 @@ export function baixarCsv(nomeArquivo: string, conteudo: string) {
   a.remove()
   URL.revokeObjectURL(url)
 }
+
+/** Despesas pelos ids (ex.: as que aparecem na lista filtrada da tela). */
+export async function buscarDespesasPorIds(ids: string[]): Promise<DespesaExport[]> {
+  const todas: DespesaExport[] = []
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase
+      .from('despesas')
+      .select('id, data, valor_centavos, loja, descricao, qtd_parcelas, grupo_id, subgrupo_id, forma_pagamento_id, conta_id, usuario_id, despesa_rateios(responsavel_id, valor_centavos)')
+      .in('id', ids.slice(i, i + 200))
+      .order('data')
+      .order('id')
+    if (error) throw error
+    todas.push(...((data ?? []) as unknown as DespesaExport[]))
+  }
+  return todas
+}

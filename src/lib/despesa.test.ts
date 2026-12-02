@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contasParaForma, formVazio, montarPayload, montarPayloads, payloadParaForm, precisaConfirmarFatura, type CtxFormas, type ParteForm } from './despesa'
+import { contasParaForma, formVazio, montarPayload, montarPayloads, payloadParaForm, precisaConfirmarFatura, ratearPelaMesmaDivisao, type CtxFormas, type ParteForm } from './despesa'
 import type { Conta, FormaPagamento } from './tipos'
 
 const forma = (id: string, tipo: FormaPagamento['tipo'], exige_conta = true): FormaPagamento => ({ id, familia_id: 'f', nome: id, tipo, exige_conta, ordem: 0, ativo: true })
@@ -202,5 +202,37 @@ describe('montarPayloads (parte paga com vale)', () => {
     const r = montarPayloads(compraCartao(), ctx)
     if (!r.ok) throw new Error(r.erro)
     expect(r.payloads[0].compra_id).toBeNull()
+  })
+})
+
+describe('ratearPelaMesmaDivisao', () => {
+  it('divide o valor na mesma proporção, somando exatamente', () => {
+    const r = ratearPelaMesmaDivisao(101, [{ responsavel_id: 'A', valor_centavos: 450 }, { responsavel_id: 'B', valor_centavos: 450 }])
+    expect(r.reduce((s, x) => s + x.valor_centavos, 0)).toBe(101)
+    expect(r.map((x) => x.responsavel_id).sort()).toEqual(['A', 'B'])
+  })
+
+  it('quem tem zero na divisão sai', () => {
+    expect(ratearPelaMesmaDivisao(100, [{ responsavel_id: 'A', valor_centavos: 900 }, { responsavel_id: 'B', valor_centavos: 0 }])).toEqual([{ responsavel_id: 'A', valor_centavos: 100 }])
+  })
+})
+
+describe('compra com vale segue a divisão do cartão', () => {
+  it('se o cartão é 100% de um terceiro, a parte do vale também é', () => {
+    const r = montarPayloads({
+      ...base(),
+      valorTexto: '1000,00',
+      qtdParcelas: 10,
+      fatura: { mesFatura: '2026-12-01', confirmada: true },
+      divisoes: [{ responsavelId: 'joao', modo: 'percentual', texto: '100' }],
+      vale: { valorTexto: '100,00', formaId: 'outro' },
+    }, ctx)
+    if (!r.ok) throw new Error(r.erro)
+    const [cartao, vale] = r.payloads
+    expect(cartao.valor_centavos).toBe(90000)
+    expect(cartao.rateios).toEqual([{ responsavel_id: 'joao', valor_centavos: 90000 }])
+    expect(vale.valor_centavos).toBe(10000)
+    expect(vale.rateios).toEqual([{ responsavel_id: 'joao', valor_centavos: 10000 }])
+    expect(vale.parcelas[0].rateios).toEqual([{ responsavel_id: 'joao', valor_centavos: 10000 }])
   })
 })

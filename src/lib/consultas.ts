@@ -121,14 +121,14 @@ export interface ItemAReceber {
     numero: number
     data_desembolso: DataISO
     mes_fatura: DataISO | null
-    despesa: { id: string; data: DataISO; loja: string | null; descricao: string | null; qtd_parcelas: number; conta_id: string | null; grupo_id: string; subgrupo_id: string }
+    despesa: { id: string; data: DataISO; loja: string | null; descricao: string | null; qtd_parcelas: number; conta_id: string | null; grupo_id: string; subgrupo_id: string; compra_id: string | null }
   }
 }
 
 export async function buscarAReceber(incluirRecebidos: boolean): Promise<ItemAReceber[]> {
   let q = supabase
     .from('parcela_rateios')
-    .select('parcela_id, responsavel_id, valor_centavos, recebido_em, recebido_centavos, responsavel:responsaveis!inner(tipo), parcela:parcelas!inner(numero, data_desembolso, mes_fatura, despesa:despesas!inner(id, data, loja, descricao, qtd_parcelas, conta_id, grupo_id, subgrupo_id))')
+    .select('parcela_id, responsavel_id, valor_centavos, recebido_em, recebido_centavos, responsavel:responsaveis!inner(tipo), parcela:parcelas!inner(numero, data_desembolso, mes_fatura, despesa:despesas!inner(id, data, loja, descricao, qtd_parcelas, conta_id, grupo_id, subgrupo_id, compra_id))')
     .eq('responsavel.tipo', 'terceiro')
     .limit(10000)
   if (!incluirRecebidos) q = q.is('recebido_em', null)

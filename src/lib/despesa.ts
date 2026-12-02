@@ -2,7 +2,7 @@
 import { centavosParaInput, formatarBRL, parseBRL, parsePercentual } from './dinheiro'
 import { novoUUID } from './uuid'
 import { analisarFatura, gerarParcelas, hojeISO, type AnaliseFatura, type CartaoConfig, type DataISO } from './parcelas'
-import { calcularRateio, percentualEmCentavos, ratearParcelas, type EntradaDivisao } from './rateio'
+import { calcularRateio, percentualEmCentavos, ratearParcelas, type EntradaDivisao, type Rateio } from './rateio'
 import type { Conta, FormaPagamento, PayloadDespesa } from './tipos'
 
 export interface DivisaoForm {
@@ -242,7 +242,28 @@ function montarComVale(form: FormDespesa, ctx: CtxFormas, vale: ValeForm): Resul
     ctx,
   )
   if (!outra.ok) return { ok: false, erro: `Parte paga com vale: ${outra.erro}` }
-  return { ok: true, payloads: [cartao.payload, outra.payload] }
+  // A parte do vale segue a divisão da parte do cartão, na mesma proporção (ex.: se o cartão é 100% de um terceiro, o vale também).
+  const rateiosVale = ratearPelaMesmaDivisao(valorVale, cartao.payload.rateios)
+  const valePayload: PayloadDespesa = {
+    ...outra.payload,
+    rateios: rateiosVale,
+    parcelas: outra.payload.parcelas.map((p) => ({ ...p, rateios: rateiosVale })),
+  }
+  return { ok: true, payloads: [cartao.payload, valePayload] }
+}
+
+/**
+ * Divide um valor na mesma proporção de uma divisão já feita (maior resto para completar os centavos).
+ * Quem fica com zero sai da lista.
+ */
+export function ratearPelaMesmaDivisao(valor: number, base: Rateio[]): Rateio[] {
+  const total = base.reduce((s, r) => s + r.valor_centavos, 0)
+  if (total <= 0) return base.length ? [{ responsavel_id: base[0].responsavel_id, valor_centavos: valor }] : []
+  const partes = base.map((r) => ({ responsavel_id: r.responsavel_id, cota: Math.floor((valor * r.valor_centavos) / total), resto: (valor * r.valor_centavos) % total }))
+  const faltam = valor - partes.reduce((s, p) => s + p.cota, 0)
+  const ordem = [...partes].sort((a, b) => b.resto - a.resto)
+  for (let i = 0; i < faltam; i++) ordem[i % ordem.length].cota += 1
+  return partes.filter((p) => p.cota > 0).map((p) => ({ responsavel_id: p.responsavel_id, valor_centavos: p.cota }))
 }
 
 export function montarPayloads(form: FormDespesa, ctx: CtxFormas): ResultadoPayloads {

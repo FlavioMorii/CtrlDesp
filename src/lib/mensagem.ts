@@ -87,6 +87,8 @@ export interface CadastrosMensagem {
 export interface SugestaoLancamento {
   valorTexto: string
   data: DataISO
+  /** Fatura da 1ª parcela, quando a sugestão vem de um extrato (já desloca a parcela n para a fatura certa). */
+  primeiraFatura?: DataISO | null
   loja: string
   formaId: string | null
   contaId: string | null

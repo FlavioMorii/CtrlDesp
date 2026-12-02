@@ -2,7 +2,7 @@
 // Vínculos feitos à mão ficam salvos (tabela conferencias_vinculos) e valem nas próximas conferências.
 import { supabase } from './supabase'
 import type { CartaoFatura, FaturaCsv, LancamentoFatura } from './faturaCsv'
-import { formatarDiaMes, type DataISO } from './parcelas'
+import { formatarDiaMes, somarMesesFatura, type DataISO } from './parcelas'
 import { mesVizinho } from './consultas'
 import { centavosParaInput, formatarBRL } from './dinheiro'
 import { normalizarTexto } from './busca'
@@ -19,6 +19,8 @@ export interface LancamentoApp {
   total: number
   data: DataISO
   loja: string | null
+  /** Valor total da compra (despesa), para mostrar junto da parcela. */
+  valorCompraCentavos: number
   /** Fatura em que o app colocou a parcela (pelo fechamento e vencimento cadastrados no cartão). */
   mesFatura: DataISO
 }
@@ -184,15 +186,16 @@ export async function buscarLancamentosApp(mesFatura: DataISO, contas: { id: str
   const finalDaConta = new Map(contas.map((c) => [c.id, c.final]))
   const { data, error } = await supabase
     .from('parcelas')
-    .select('id, numero, valor_centavos, mes_fatura, despesas!inner(id, data, loja, qtd_parcelas, conta_id)')
+    .select('id, numero, valor_centavos, mes_fatura, despesas!inner(id, data, loja, qtd_parcelas, conta_id, valor_centavos)')
     .gte('mes_fatura', mesVizinho(mesFatura, -1))
     .lte('mes_fatura', mesVizinho(mesFatura, 1))
     .in('despesas.conta_id', [...finalDaConta.keys()])
     .limit(5000)
   if (error) throw error
-  type Linha = { id: string; numero: number; valor_centavos: number; mes_fatura: DataISO; despesas: { id: string; data: DataISO; loja: string | null; qtd_parcelas: number; conta_id: string } }
+  type Linha = { id: string; numero: number; valor_centavos: number; mes_fatura: DataISO; despesas: { id: string; data: DataISO; loja: string | null; qtd_parcelas: number; conta_id: string; valor_centavos: number } }
   return ((data ?? []) as unknown as Linha[]).map((r) => ({
     mesFatura: r.mes_fatura,
+    valorCompraCentavos: Number(r.despesas.valor_centavos),
     id: r.id,
     despesaId: r.despesas.id,
     final: finalDaConta.get(r.despesas.conta_id) ?? '',
@@ -248,12 +251,16 @@ export function resumoDoVinculo(l: LancamentoFatura, a: LancamentoApp): string {
 export function lancamentoParaSugestao(
   l: LancamentoFatura,
   contas: { id: string; ultimos_digitos?: string | null; forma_pagamento_id: string }[],
+  mesFatura: DataISO,
 ): SugestaoLancamento {
   const avisos: string[] = []
   const conta = contas.find((c) => c.ultimos_digitos === l.final)
   if (!conta) avisos.push(`Cartão final ${l.final} não cadastrado: escolha a forma e a conta.`)
   const total = l.parcela?.total ?? 1
-  if (l.parcela) avisos.push(`Parcela ${l.parcela.numero} de ${total}: o total foi estimado pela parcela. Confira e escolha a 1ª fatura.`)
+  // A parcela desta linha cai em mesFatura; a 1ª parcela, n−1 meses antes.
+  const numero = l.parcela?.numero ?? 1
+  const primeiraFatura = somarMesesFatura(mesFatura, -(numero - 1))
+  if (l.parcela) avisos.push(`Parcela ${numero} de ${total}: total estimado pela parcela. 1ª fatura preenchida pelo extrato (${primeiraFatura.slice(0, 7)}).`)
   return {
     valorTexto: centavosParaInput(l.valorCentavos * total),
     data: l.data,
@@ -261,6 +268,7 @@ export function lancamentoParaSugestao(
     formaId: conta?.forma_pagamento_id ?? null,
     contaId: conta?.id ?? null,
     parcelas: total,
+    primeiraFatura,
     avisos,
   }
 }
@@ -291,4 +299,44 @@ export async function salvarIgnorado(l: LancamentoFatura): Promise<void> {
 export async function desfazerIgnorado(id: string): Promise<void> {
   const { error } = await supabase.from('conferencias_ignorados').delete().eq('id', id)
   if (error) throw error
+}
+
+/** Um processamento de arquivo de conferência, para o log. */
+export interface ProcessamentoConferencia {
+  id: string
+  nome_arquivo: string
+  mes_fatura: DataISO | null
+  mes_vencimento: DataISO | null
+  linhas: number
+  conferidos: number
+  nao_lancados: number
+  nao_no_extrato: number
+  ignorados: number
+  soma_extrato: number
+  criado_em: string
+}
+
+export async function registrarProcessamento(nomeArquivo: string, fatura: FaturaCsv, r: ResultadoFatura): Promise<void> {
+  const { error } = await supabase.from('conferencias_arquivos').insert({
+    nome_arquivo: nomeArquivo || 'arquivo sem nome',
+    mes_fatura: fatura.mesFatura,
+    mes_vencimento: fatura.mesVencimento,
+    linhas: fatura.lancamentos.length,
+    conferidos: r.conferidos,
+    nao_lancados: r.naoLancados.length,
+    nao_no_extrato: r.naoNoExtrato.length,
+    ignorados: r.ignorados,
+    soma_extrato: r.somaExtratoCentavos,
+  })
+  if (error) throw error
+}
+
+export async function buscarLogConferencias(): Promise<ProcessamentoConferencia[]> {
+  const { data, error } = await supabase
+    .from('conferencias_arquivos')
+    .select('id, nome_arquivo, mes_fatura, mes_vencimento, linhas, conferidos, nao_lancados, nao_no_extrato, ignorados, soma_extrato, criado_em')
+    .order('criado_em', { ascending: false })
+    .limit(50)
+  if (error) throw error
+  return ((data ?? []) as unknown as ProcessamentoConferencia[]).map((x) => ({ ...x, soma_extrato: Number(x.soma_extrato) }))
 }

@@ -8,7 +8,7 @@ import { useCadastros } from '../lib/cadastros'
 import { useEstadoSessao } from '../lib/estadoSessao'
 import { buscarParcelasDoMes, intervaloDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
 import { contemTermos } from '../lib/busca'
-import { baixarCsv, buscarDespesasParaExportar, montarCsv, type NomesExport } from '../lib/exportar'
+import { baixarCsv, buscarDespesasParaExportar, buscarDespesasPorIds, montarCsv, type NomesExport } from '../lib/exportar'
 import { definirOcultarTerceiros, ocultarTerceiros } from '../lib/prefs'
 import { cartaoConfig } from '../lib/despesa'
 import { formatarBRL } from '../lib/dinheiro'
@@ -114,6 +114,29 @@ export default function Despesas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linhas, agruparFaturas, cad.contas])
   const outros = linhas.filter((p) => !p.mes_fatura)
+
+  // Exporta para planilha (CSV) as despesas que aparecem na lista filtrada, com os mesmos nomes da tela.
+  async function exportarFiltrados() {
+    setExportando(true)
+    setErroExportar(null)
+    try {
+      const ids = [...new Set(linhas.map((p) => p.despesa.id))]
+      const dados = await buscarDespesasPorIds(ids)
+      const nomes: NomesExport = {
+        grupo: nomeGrupo,
+        subgrupo: nomeSub,
+        forma: nomeForma,
+        conta: nomeConta,
+        responsavel: nomeResp,
+        lancadoPor: (id) => cad.perfis.find((p) => p.id === id)?.nome ?? '?',
+      }
+      baixarCsv(`despesas-filtradas-${hojeISO()}.csv`, montarCsv(dados, nomes))
+    } catch (e) {
+      setErroExportar(mensagemErro(e))
+    } finally {
+      setExportando(false)
+    }
+  }
 
   // Exporta para planilha (CSV) o mês exibido ou todo o histórico, com os mesmos nomes da tela.
   async function exportar(todo: boolean) {
@@ -287,8 +310,9 @@ export default function Despesas() {
               {[
                 { rotulo: 'Buscar no histórico', acao: () => navigate('/buscar') },
                 { rotulo: 'Gráficos', acao: () => navigate('/graficos') },
-                { rotulo: 'Exportar mês (Excel)', acao: () => exportar(false), desabilitado: !online || exportando },
-                { rotulo: 'Exportar tudo (Excel)', acao: () => exportar(true), desabilitado: !online || exportando },
+                { rotulo: 'Exportar mês (CSV)', acao: () => exportar(false), desabilitado: !online || exportando },
+                { rotulo: 'Exportar tudo (CSV)', acao: () => exportar(true), desabilitado: !online || exportando },
+                { rotulo: 'Exportar lista filtrada (CSV)', acao: () => exportarFiltrados(), desabilitado: !online || exportando || linhas.length === 0 },
               ].map((item) => (
                 <button key={item.rotulo} role="menuitem" disabled={item.desabilitado} onClick={() => { setMenuAberto(false); void item.acao() }} className="block w-full px-3 py-2 text-left hover:bg-slate-50 disabled:opacity-40">
                   {item.rotulo}
