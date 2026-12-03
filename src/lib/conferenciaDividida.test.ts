@@ -49,6 +49,28 @@ describe('compra dividida em vários lançamentos', () => {
     expect(agruparVinculos([vinc('v1', 'd-a'), vinc('v2', 'd-b')])).toEqual([{ chave: chaveDoExtrato(l), resumo: 'r', divergente: false, parcelas: 2 }])
   })
 
+  it('lista as parcelas conferidas, por vínculo salvo e automaticamente', () => {
+    const fatura = lerFaturaCsv(CSV)
+    const l = fatura.lancamentos[0]
+    const apps = [
+      app({ id: 'a', final: '1111', valorCentavos: 6000 }),
+      app({ id: 'b', final: '1111', valorCentavos: 4000 }),
+      app({ id: 'c', final: '7777', valorCentavos: 1000, data: '2026-11-26' }),
+      app({ id: 'd', final: '7777', valorCentavos: 999 }),
+    ]
+    const vinc = (id: string, despesa: string): VinculoSalvo => ({ id, chave_extrato: chaveDoExtrato(l), despesa_id: despesa, numero: 1, divergente: false, resumo: 'r' })
+    const r = compararFatura(fatura, apps, new Set(['1111', '7777']), [vinc('v1', 'd-a'), vinc('v2', 'd-b')])
+    expect(r.appsConferidos.map((a) => a.id).sort()).toEqual(['a', 'b', 'c'])
+    expect(r.naoNoExtrato.map((a) => a.id)).toEqual(['d'])
+  })
+
+  it('ordena os vínculos salvos pela data do extrato, mais recentes primeiro', () => {
+    const [l1, l2] = lerFaturaCsv(CSV).lancamentos
+    const v = (id: string, chave: string, resumo: string): VinculoSalvo => ({ id, chave_extrato: chave, despesa_id: 'd-' + id, numero: 1, divergente: false, resumo })
+    const g = agruparVinculos([v('2', chaveDoExtrato(l1), 'antigo'), v('1', chaveDoExtrato(l2), 'recente')])
+    expect(g.map((x) => x.resumo)).toEqual(['recente', 'antigo'])
+  })
+
   it('agrupa no app as parcelas de mesma data, cartão e parcela de despesas diferentes', () => {
     const g = comprasDivididas([
       app({ id: 'a', final: '1111', valorCentavos: 1 }),

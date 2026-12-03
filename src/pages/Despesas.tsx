@@ -11,6 +11,7 @@ import { contemTermos } from '../lib/busca'
 import { baixarCsv, buscarDespesasParaExportar, buscarDespesasPorIds, montarCsv, type NomesExport } from '../lib/exportar'
 import { definirOcultarTerceiros, ocultarTerceiros } from '../lib/prefs'
 import { cartaoConfig } from '../lib/despesa'
+import { buscarSituacaoParcelas } from '../lib/conferenciaFatura'
 import { formatarBRL } from '../lib/dinheiro'
 import { unirPartesDaCompra } from '../lib/compras'
 import { useOnline } from '../lib/online'
@@ -59,6 +60,13 @@ export default function Despesas() {
   const [agruparFaturas, setAgruparFaturas] = useEstadoSessao<'cartao' | 'titular'>('despesas.faturas', 'cartao')
 
   const q = useQuery({ queryKey: ['parcelas', visao, mes], queryFn: () => buscarParcelasDoMes(visao, mes) })
+  // Situação das parcelas de cartão na conferência de fatura (conferida ou não), pelos meses de fatura da lista.
+  const mesesFatura = useMemo(() => [...new Set((q.data ?? []).map((p) => p.mes_fatura).filter(Boolean) as string[])].sort(), [q.data])
+  const situacaoQ = useQuery({
+    queryKey: ['conferencias-parcelas', mesesFatura],
+    queryFn: () => buscarSituacaoParcelas(mesesFatura),
+    enabled: online && mesesFatura.length > 0,
+  })
 
   const tipos = useMemo(() => new Map(cad.responsaveis.map((r) => [r.id, r.tipo])), [cad.responsaveis])
   const nomeResp = (id: string) => cad.responsaveis.find((r) => r.id === id)?.nome ?? '?'
@@ -196,6 +204,9 @@ export default function Despesas() {
     const parcelaTxt = d.qtd_parcelas > 1 ? (visao === 'competencia' ? `${d.qtd_parcelas}x` : `${p0.numero}/${d.qtd_parcelas}`) : ''
     // "Meus gastos" com a despesa 100% de terceiros: a linha fica esmaecida, como desabilitada.
     const soTerceiros = soma === 'meus' && valor === 0 && cheio > 0
+    // Cartão: se a parcela entrou numa conferência de fatura, mostra se foi encontrada no extrato (undefined = ainda não conferida).
+    const pCartao = grupo.find((p) => p.despesa.id === d.id && p.mes_fatura)
+    const conferida = pCartao ? situacaoQ.data?.get(`${d.id}|${pCartao.numero}`) : undefined
     // Ocultar terceiros (em Meus gastos): some a linha que é só de terceiros.
     if (ocultarTerc && soTerceiros) return null
     return (
@@ -208,6 +219,12 @@ export default function Despesas() {
             {d.fatura_alterada_manual && <span className="ml-1 text-xs text-slate-500" title="Fatura alterada manualmente">✎</span>}
             {proxima(p0) && <span className="ml-1 text-xs text-orange-600" title="Próxima ao fechamento">⚠</span>}
             {terceiros && <span className="ml-1 text-xs text-sky-700" title="Dividida com terceiros">⇆</span>}
+            {conferida === true && (
+              <span className="ml-1 rounded bg-emerald-50 px-1 text-[10px] font-normal text-emerald-700" title="Encontrada no extrato na conferência de fatura">✓ conferida</span>
+            )}
+            {conferida === false && (
+              <span className="ml-1 rounded bg-amber-50 px-1 text-[10px] font-normal text-amber-800" title="A fatura foi conferida e esta parcela não está no extrato do banco">✗ não conferida</span>
+            )}
           </span>
           {outras.length > 0 && (
             <span className="block truncate text-xs text-slate-500">

@@ -7,6 +7,7 @@ import {
   alertasVencimento,
   buscarLogConferencias,
   registrarProcessamento,
+  registrarSituacaoParcelas,
   buscarIgnorados,
   buscarLancamentosApp,
   buscarVinculos,
@@ -163,6 +164,13 @@ export default function ConferenciaFatura() {
       setIgnorados(ign)
       const r = compararFatura(fatura, lancApp, fc.todos, salvos, new Set(ign.map((i) => i.chave_extrato)), fc.canon)
       setResultado(r)
+      // Situação de cada parcela (conferida ou não), mostrada na listagem de despesas.
+      try {
+        await registrarSituacaoParcelas(r)
+        await qc.invalidateQueries({ queryKey: ['conferencias-parcelas'] })
+      } catch (e) {
+        setErro(`Conferência feita, mas a situação das parcelas não foi gravada: ${mensagemErro(e)}`)
+      }
       // Log do processamento: quem comparou, quando e o resultado.
       try {
         await registrarProcessamento(nomeArq, fatura, r)
@@ -341,6 +349,7 @@ export default function ConferenciaFatura() {
             <span className="font-semibold text-amber-700">{resultado.naoLancados.length}</span> no extrato e não lançados ·{' '}
             <span className="font-semibold text-red-700">{resultado.naoNoExtrato.length}</span> lançados e não no extrato
             <span className="mt-1 block text-xs text-slate-500">
+              {fatura ? `${fatura.lancamentos.length} linha(s) lidas do arquivo · ` : ''}
               Soma do extrato {formatarBRL(resultado.somaExtratoCentavos)} · soma das parcelas no app {formatarBRL(resultado.somaAppCentavos)}
               {resultado.ignorados > 0 && ` · ${resultado.ignorados} linha(s) ignorada(s)`}
             </span>
@@ -445,6 +454,94 @@ export default function ConferenciaFatura() {
                 ))}
               </ul>
             </details>
+          )}
+
+          {resultado.pares.length > 0 && (
+            <details className="cartao text-sm">
+              <summary className="cursor-pointer font-semibold">Conferidos ({resultado.pares.length})</summary>
+              <p className="mt-1 text-xs text-slate-500">Cada linha do extrato e o lançamento do app com que ela casou. Se um par estiver errado, altere o lançamento do app ou desfaça o vínculo.</p>
+              <ul className="mt-2 divide-y divide-slate-100">
+                {resultado.pares.map(({ linha: l, apps, vinculo }, i) => (
+                  <li key={i} className="py-1.5 text-xs">
+                    <span className="block text-slate-700">
+                      {formatarDiaMes(l.data)} · {l.descricao} {l.parcela ? `(${l.parcela.numero}/${l.parcela.total})` : ''} · final {l.final} · {formatarBRL(l.valorCentavos)}
+                    </span>
+                    <span className="block text-slate-500">
+                      ↔ {apps.map((a) => `${formatarDiaMes(a.data)} ${rotuloApp(a)}`).join(' + ')}
+                      {vinculo && <span className="ml-1 text-marca-800">(vínculo salvo)</span>}
+                      {apps.length === 1 && (
+                        <button
+                          className="ml-2 underline"
+                          disabled={!online}
+                          onClick={() => navigate(`/despesas/${apps[0].despesaId}`, { state: { retornar: '/conferencia-fatura' } })}
+                        >
+                          abrir
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {resultado.naoNoExtrato.length > 0 && (
+            <div className="cartao space-y-1">
+              <h3 className="font-semibold">Lançados no app e não no extrato</h3>
+              <ul className="divide-y divide-slate-100 text-sm">
+                {resultado.naoNoExtrato.map((a) => {
+                  const aberto = escolhendo?.app === a
+                  return (
+                    <li key={a.id} className="space-y-2 py-2">
+                      <div className="flex justify-between gap-2">
+                        <span className="min-w-0 truncate">
+                          {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total})` : ''} · final {a.final}
+                          {a.total > 1 ? ` · total ${formatarBRL(a.valorCompraCentavos)}` : ''}
+                        </span>
+                        <span className="shrink-0 tabular-nums">{formatarBRL(a.valorCentavos)}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          className="btn-secundario py-1 text-xs"
+                          disabled={ocupado || !online || !resultado.naoLancados.length}
+                          onClick={() => {
+                            setVarios(null)
+                            setEscolhendo(aberto ? null : { app: a })
+                          }}
+                        >
+                          {aberto ? 'Cancelar vínculo' : 'Vincular a uma linha do extrato'}
+                        </button>
+                        <button
+                          className="btn-secundario py-1 text-xs"
+                          disabled={ocupado || !online}
+                          onClick={() => navigate(`/despesas/${a.despesaId}`, { state: { retornar: '/conferencia-fatura' } })}
+                        >
+                          Alterar lançamento
+                        </button>
+                      </div>
+                      {aberto && (
+                        <select
+                          className="campo py-1 text-sm"
+                          value=""
+                          disabled={ocupado}
+                          onChange={(e) => {
+                            const lanc = resultado.naoLancados[Number(e.target.value)]
+                            if (lanc) escolherPar(lanc, [a])
+                          }}
+                        >
+                          <option value="" disabled>Escolha a linha do extrato…</option>
+                          {resultado.naoLancados.map((l, j) => (
+                            <option key={j} value={j}>
+                              {formatarDiaMes(l.data)} · {l.descricao} {l.parcela ? `(${l.parcela.numero}/${l.parcela.total})` : ''} · final {l.final} · {formatarBRL(l.valorCentavos)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
           )}
 
           {resultado.naoLancados.length > 0 && (
@@ -569,65 +666,6 @@ export default function ConferenciaFatura() {
                             <button className="btn-secundario py-1 text-xs" onClick={() => setVarios(null)}>Voltar à lista</button>
                           </div>
                         </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          )}
-
-          {resultado.naoNoExtrato.length > 0 && (
-            <div className="cartao space-y-1">
-              <h3 className="font-semibold">Lançados no app e não no extrato</h3>
-              <ul className="divide-y divide-slate-100 text-sm">
-                {resultado.naoNoExtrato.map((a) => {
-                  const aberto = escolhendo?.app === a
-                  return (
-                    <li key={a.id} className="space-y-2 py-2">
-                      <div className="flex justify-between gap-2">
-                        <span className="min-w-0 truncate">
-                          {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total})` : ''} · final {a.final}
-                          {a.total > 1 ? ` · total ${formatarBRL(a.valorCompraCentavos)}` : ''}
-                        </span>
-                        <span className="shrink-0 tabular-nums">{formatarBRL(a.valorCentavos)}</span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          className="btn-secundario py-1 text-xs"
-                          disabled={ocupado || !online || !resultado.naoLancados.length}
-                          onClick={() => {
-                            setVarios(null)
-                            setEscolhendo(aberto ? null : { app: a })
-                          }}
-                        >
-                          {aberto ? 'Cancelar vínculo' : 'Vincular a uma linha do extrato'}
-                        </button>
-                        <button
-                          className="btn-secundario py-1 text-xs"
-                          disabled={ocupado || !online}
-                          onClick={() => navigate(`/despesas/${a.despesaId}`, { state: { retornar: '/conferencia-fatura' } })}
-                        >
-                          Alterar lançamento
-                        </button>
-                      </div>
-                      {aberto && (
-                        <select
-                          className="campo py-1 text-sm"
-                          value=""
-                          disabled={ocupado}
-                          onChange={(e) => {
-                            const lanc = resultado.naoLancados[Number(e.target.value)]
-                            if (lanc) escolherPar(lanc, [a])
-                          }}
-                        >
-                          <option value="" disabled>Escolha a linha do extrato…</option>
-                          {resultado.naoLancados.map((l, j) => (
-                            <option key={j} value={j}>
-                              {formatarDiaMes(l.data)} · {l.descricao} {l.parcela ? `(${l.parcela.numero}/${l.parcela.total})` : ''} · final {l.final} · {formatarBRL(l.valorCentavos)}
-                            </option>
-                          ))}
-                        </select>
                       )}
                     </li>
                   )

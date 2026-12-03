@@ -39,6 +39,10 @@ export interface VinculoSalvo {
 
 export interface ResultadoFatura {
   conferidos: number
+  /** Parcelas do app encontradas no extrato (automaticamente ou por vínculo salvo). */
+  appsConferidos: LancamentoApp[]
+  /** Cada linha do extrato conferida e a(s) parcela(s) do app com que casou. */
+  pares: { linha: LancamentoFatura; apps: LancamentoApp[]; vinculo: boolean }[]
   /** Quantos dos conferidos vieram de vínculos salvos (feitos à mão em conferências anteriores ou nesta). */
   vinculadosSalvos: number
   /** Está no extrato do banco e não foi lançado (ou está com outro valor) no app. */
@@ -117,6 +121,8 @@ export function compararFatura(
   const emOutraFatura: { linha: LancamentoFatura; app: LancamentoApp }[] = []
   let conferidos = 0
   let vinculadosSalvos = 0
+  const appsConferidos: LancamentoApp[] = []
+  const pares: ResultadoFatura['pares'] = []
 
   // Passo 0: vínculos salvos. Uma linha pode estar vinculada a várias parcelas (compra dividida).
   for (let i = linhas.length - 1; i >= 0; i--) {
@@ -130,7 +136,9 @@ export function compararFatura(
       .sort((x, y) => y - x)
     if (indices.length > 0) {
       linhas.splice(i, 1)
-      for (const x of indices) restantes.splice(x, 1)
+      const casadas = indices.flatMap((x) => restantes.splice(x, 1))
+      appsConferidos.push(...casadas)
+      pares.push({ linha: l, apps: casadas, vinculo: true })
       conferidos++
       vinculadosSalvos++
     }
@@ -148,6 +156,8 @@ export function compararFatura(
     const i = restantes.findIndex((a) => a.final === canon(l.final) && a.valorCentavos === l.valorCentavos && a.numero === numero && a.total === total)
     if (i >= 0) {
       const [a] = restantes.splice(i, 1)
+      appsConferidos.push(a)
+      pares.push({ linha: l, apps: [a], vinculo: false })
       conferidos++
       if (a.mesFatura !== mes) emOutraFatura.push({ linha: l, app: a })
     } else pendentes.push(l)
@@ -176,6 +186,8 @@ export function compararFatura(
 
   return {
     conferidos,
+    appsConferidos,
+    pares: pares.sort((a, b) => b.linha.data.localeCompare(a.linha.data)),
     vinculadosSalvos,
     ignorados,
     naoLancados,
@@ -280,7 +292,9 @@ export function agruparVinculos(vinculos: VinculoSalvo[]): { chave: string; resu
       g.divergente ||= v.divergente
     } else grupos.set(v.chave_extrato, { chave: v.chave_extrato, resumo: v.resumo, divergente: v.divergente, parcelas: 1 })
   }
-  return [...grupos.values()]
+  // Mais recentes primeiro, pela data da compra no extrato (vem na chave); na mesma data, pelo texto.
+  const data = (chave: string) => chave.split('|')[1] ?? ''
+  return [...grupos.values()].sort((a, b) => data(b.chave).localeCompare(data(a.chave)) || a.resumo.localeCompare(b.resumo))
 }
 
 /** Texto curto de um lançamento do app (loja, parcela e valor). */
@@ -395,6 +409,28 @@ export async function registrarProcessamento(nomeArquivo: string, fatura: Fatura
     soma_extrato: r.somaExtratoCentavos,
   })
   if (error) throw error
+}
+
+/**
+ * Grava a situação das parcelas nesta conferência: conferidas (achadas no extrato) e não conferidas
+ * (da fatura, mas fora do extrato). A listagem de despesas mostra essa situação.
+ */
+export async function registrarSituacaoParcelas(r: ResultadoFatura): Promise<void> {
+  const linha = (a: LancamentoApp, conferida: boolean) => ({ despesa_id: a.despesaId, numero: a.numero, mes_fatura: a.mesFatura, conferida, atualizado_em: new Date().toISOString() })
+  const linhas = [...r.appsConferidos.map((a) => linha(a, true)), ...r.naoNoExtrato.map((a) => linha(a, false))]
+  if (linhas.length === 0) return
+  const { error } = await supabase.from('conferencias_parcelas').upsert(linhas, { onConflict: 'familia_id,despesa_id,numero' })
+  if (error) throw error
+}
+
+/** Situação na conferência de fatura das parcelas dos meses de fatura informados, por "despesa_id|numero". */
+export async function buscarSituacaoParcelas(meses: DataISO[]): Promise<Map<string, boolean>> {
+  const m = new Map<string, boolean>()
+  if (meses.length === 0) return m
+  const { data, error } = await supabase.from('conferencias_parcelas').select('despesa_id, numero, conferida').in('mes_fatura', meses).limit(10000)
+  if (error) throw error
+  for (const r of (data ?? []) as { despesa_id: string; numero: number; conferida: boolean }[]) m.set(`${r.despesa_id}|${r.numero}`, r.conferida)
+  return m
 }
 
 /** Apaga o histórico de processamentos anteriores à data. Devolve quantos foram apagados. */

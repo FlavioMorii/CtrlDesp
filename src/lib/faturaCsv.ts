@@ -82,35 +82,39 @@ export function lerFaturaCsv(texto: string): FaturaCsv {
   }
 
   // Lista de lançamentos: cabeçalho com "Data" e "Lançamento"; as colunas são lidas pelo nome.
-  const idxCabecalho = linhas.findIndex((campos) => {
+  // O arquivo pode ter mais de um bloco (um por cartão, nacionais e internacionais) e linhas em branco ou de
+  // subtotal no meio: cada cabeçalho define as colunas, e toda linha com data e valor depois dele é um lançamento.
+  type Colunas = { iData: number; iLanc: number; iParc: number; iValor: number; iTitular: number; iNome: number; iNumero: number }
+  let cols: Colunas | null = null
+  for (const campos of linhas) {
     const nomes = campos.map((c) => normalizarTexto(c))
-    return nomes.includes('data') && nomes.some((n) => n.startsWith('lancamento'))
-  })
-  if (idxCabecalho >= 0) {
-    const nomes = linhas[idxCabecalho].map((c) => normalizarTexto(c))
-    const col = (nome: string) => nomes.findIndex((n) => n === nome)
-    const iData = col('data')
-    const iLanc = nomes.findIndex((n) => n.startsWith('lancamento'))
-    const iParc = col('parcelamento')
-    const iValor = col('valor')
-    const iTitular = col('titularidade')
-    const iNome = col('nome')
-    const iNumero = nomes.findIndex((n) => n.startsWith('numero do cartao'))
-
-    for (const campos of linhas.slice(idxCabecalho + 1)) {
-      const data = dataIso(campos[iData] ?? '')
-      if (!data) break
-      const parc = /Parcela\s+(\d+)\s+de\s+(\d+)/i.exec(campos[iParc] ?? '')
-      lancamentos.push({
-        data,
-        descricao: campos[iLanc] ?? '',
-        parcela: parc ? { numero: Number(parc[1]), total: Number(parc[2]) } : null,
-        valorCentavos: parseBRL(campos[iValor] ?? '') ?? 0,
-        titularidade: campos[iTitular] ?? '',
-        portador: campos[iNome] ?? '',
-        final: ultimosDigitos(campos[iNumero] ?? ''),
-      })
+    if (nomes.includes('data') && nomes.some((n) => n.startsWith('lancamento'))) {
+      const col = (nome: string) => nomes.findIndex((n) => n === nome)
+      cols = {
+        iData: col('data'),
+        iLanc: nomes.findIndex((n) => n.startsWith('lancamento')),
+        iParc: col('parcelamento'),
+        iValor: col('valor'),
+        iTitular: col('titularidade'),
+        iNome: col('nome'),
+        iNumero: nomes.findIndex((n) => n.startsWith('numero do cartao')),
+      }
+      continue
     }
+    if (!cols) continue
+    const data = dataIso(campos[cols.iData] ?? '')
+    const valor = parseBRL(campos[cols.iValor] ?? '')
+    if (!data || valor === null) continue
+    const parc = /Parcela\s+(\d+)\s+de\s+(\d+)/i.exec(campos[cols.iParc] ?? '')
+    lancamentos.push({
+      data,
+      descricao: campos[cols.iLanc] ?? '',
+      parcela: parc ? { numero: Number(parc[1]), total: Number(parc[2]) } : null,
+      valorCentavos: valor,
+      titularidade: campos[cols.iTitular] ?? '',
+      portador: campos[cols.iNome] ?? '',
+      final: ultimosDigitos(campos[cols.iNumero] ?? ''),
+    })
   }
 
   for (const campos of linhas) {

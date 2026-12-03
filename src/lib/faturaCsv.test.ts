@@ -49,6 +49,20 @@ describe('lerFaturaCsv', () => {
     expect(f.mesFatura).toBe('2027-01-01')
   })
 
+  it('lê as linhas depois de linha em branco, subtotal ou de um segundo bloco de lançamentos', () => {
+    const extra = [
+      ';;;;;;;;;',
+      ';Lançamentos internacionais;;;;;;;;',
+      ';Data;Lançamento;Parcelamento;Valor;;Titularidade;Nome;Tipo do cartão;Número do cartão',
+      ';27/11/2026;Loja D;;R$ 20,00;;Titular;Fulano;Físico;****1111',
+      ';;;;;;;;;',
+      ';28/11/2026;Loja E;Parcela 1 de 2;R$ 5,50;;Titular;Fulano;Físico;****1111',
+    ]
+    const f = lerFaturaCsv([CSV, ...extra].join('\r\n'))
+    expect(f.lancamentos.map((l) => l.descricao)).toEqual(['Loja A Sao Paulo', 'Padaria B', 'Posto C', 'Loja D', 'Loja E'])
+    expect(f.lancamentos[4]).toMatchObject({ valorCentavos: 550, parcela: { numero: 1, total: 2 }, final: '1111' })
+  })
+
   it('arquivo sem lista de lançamentos devolve listas vazias', () => {
     const f = lerFaturaCsv('vazio;\nsem nada')
     expect(f.lancamentos).toEqual([])
