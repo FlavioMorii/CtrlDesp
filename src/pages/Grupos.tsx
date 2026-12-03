@@ -5,6 +5,7 @@ import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro, supabase } from '../lib/supabase'
 import { normalizarSigla } from '../lib/tipos'
+import { useEdicaoNaoSalva } from '../lib/alteracoes'
 
 interface EdGrupo {
   id: string | null
@@ -21,6 +22,8 @@ export default function Grupos() {
   const { uso, carregado, erro: erroUso } = useUsoCadastros()
   const [edGrupo, setEdGrupo] = useState<EdGrupo | null>(null)
   const [edSub, setEdSub] = useState<{ grupoId: string; id: string | null; nome: string } | null>(null)
+  useEdicaoNaoSalva(edGrupo, (edGrupo as { id?: string | null } | null)?.id ?? 'novo')
+  useEdicaoNaoSalva(edSub, edSub?.id ?? `novo:${edSub?.grupoId}`)
 
   async function executar(acao: () => PromiseLike<{ error: unknown }>): Promise<boolean> {
     setErro(null)

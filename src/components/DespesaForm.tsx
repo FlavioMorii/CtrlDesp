@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
-import { completarCentavos, formatarBRL, parseBRL } from '../lib/dinheiro'
+import { formatarBRL, parseBRL } from '../lib/dinheiro'
 import {
   analiseDoForm,
   cartaoConfig,
@@ -21,6 +21,7 @@ import DividirDespesa from './DividirDespesa'
 import PartesGrupo from './PartesGrupo'
 import { useConfirmacao } from './Confirmar'
 import PrimeiraParcela from './PrimeiraParcela'
+import CampoValor from './CampoValor'
 
 interface Props {
   inicial: FormDespesa
@@ -177,21 +178,15 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
           <label className="rotulo" htmlFor="valor">Valor</label>
           <div className="flex items-center rounded-lg border border-slate-300 bg-white px-3 focus-within:border-marca-600 focus-within:ring-2 focus-within:ring-marca-600/20">
             <span className="text-slate-500">R$</span>
-            <input
+            <CampoValor
               id="valor"
               ref={valorRef}
               autoFocus={autoFoco}
-              inputMode="decimal"
               enterKeyHint="next"
-              autoComplete="off"
               placeholder="0,00"
               className="min-w-0 w-full bg-transparent px-2 py-2 text-xl font-semibold outline-none"
               value={f.valorTexto}
-              onChange={(e) => set({ valorTexto: e.target.value })}
-              onBlur={() => {
-                const c = completarCentavos(f.valorTexto)
-                if (c !== f.valorTexto) set({ valorTexto: c })
-              }}
+              onValor={(valorTexto) => set({ valorTexto })}
             />
           </div>
         </div>
@@ -339,13 +334,12 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="rotulo" htmlFor="vale-valor">Pago com vale/cashback</label>
-              <input
+              <CampoValor
                 id="vale-valor"
                 className="campo"
-                inputMode="decimal"
                 placeholder="0,00"
                 value={f.vale.valorTexto}
-                onChange={(e) => set({ vale: { ...f.vale!, valorTexto: e.target.value } })}
+                onValor={(valorTexto) => set({ vale: { ...f.vale!, valorTexto } })}
               />
             </div>
             <div>

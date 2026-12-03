@@ -32,6 +32,8 @@ export interface Conta {
   titular_id?: string | null
   /** Últimos 4 dígitos do cartão (ajuda a casar a mensagem do banco). */
   ultimos_digitos?: string | null
+  /** Outros finais do mesmo cartão (cartão reemitido com outro número, cartão virtual). */
+  finais_extras?: string[] | null
 }
 
 export interface Grupo {

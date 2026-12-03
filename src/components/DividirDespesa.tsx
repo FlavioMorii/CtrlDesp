@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { completarCentavos, formatarBRL } from '../lib/dinheiro'
+import { formatarBRL } from '../lib/dinheiro'
 import { divisoesParaEntrada, type DivisaoForm } from '../lib/despesa'
 import { calcularRateio } from '../lib/rateio'
 import type { Responsavel } from '../lib/tipos'
+import CampoValor from './CampoValor'
 
 interface Props {
   totalCentavos: number | null
@@ -67,14 +68,11 @@ export default function DividirDespesa({ totalCentavos, responsaveis, padraoId, 
                   </button>
                 ))}
               </div>
-              <input
-                className="campo w-24"
-                inputMode="decimal"
-                placeholder={d.modo === 'valor' ? '0,00' : '50'}
-                value={d.texto}
-                onChange={(e) => atualizar(i, { texto: e.target.value })}
-                onBlur={() => d.modo === 'valor' && atualizar(i, { texto: completarCentavos(d.texto) })}
-              />
+              {d.modo === 'valor' ? (
+                <CampoValor className="campo w-24" placeholder="0,00" value={d.texto} onValor={(texto) => atualizar(i, { texto })} />
+              ) : (
+                <input className="campo w-24" inputMode="decimal" placeholder="50" value={d.texto} onChange={(e) => atualizar(i, { texto: e.target.value })} />
+              )}
               <button type="button" onClick={() => onChange(divisoes.filter((_, j) => j !== i))} className="px-2 text-red-600" aria-label="Remover">
                 ✕
               </button>

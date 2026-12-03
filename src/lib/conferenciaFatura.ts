@@ -7,6 +7,8 @@ import { mesVizinho } from './consultas'
 import { centavosParaInput, formatarBRL } from './dinheiro'
 import { normalizarTexto } from './busca'
 import type { SugestaoLancamento } from './mensagem'
+import { contaDoFinal } from './cartoes'
+import { lojaDoDePara, type DePara } from './deParaLojas'
 
 /** Uma parcela lançada no app que cai na fatura. */
 export interface LancamentoApp {
@@ -47,6 +49,11 @@ export interface ResultadoFatura {
   ignorados: number
   /** Linhas do extrato sem par exato, mas com uma parcela do app de mesmo número e total e valor diferente. */
   sugestoes: { linha: LancamentoFatura; app: LancamentoApp }[]
+  /**
+   * Linhas do extrato que batem com a soma de várias parcelas do app da mesma compra
+   * (mesmo cartão, data e parcela): compra dividida em partes, cada uma lançada como uma despesa.
+   */
+  sugestoesDivididas: { linha: LancamentoFatura; apps: LancamentoApp[] }[]
   /** Conferidos automaticamente, mas o app lança a parcela em outra fatura (provável cadastro de fechamento/vencimento diferente). */
   emOutraFatura: { linha: LancamentoFatura; app: LancamentoApp }[]
   /** Finais que aparecem no CSV e não estão cadastrados como cartão (campo "Final" da conta). */
@@ -61,17 +68,28 @@ export function chaveDoExtrato(l: LancamentoFatura): string {
   return [l.final, l.data, normalizarTexto(l.descricao), l.valorCentavos, parcela].join('|')
 }
 
-/** Diferenças entre uma linha do extrato e um lançamento do app. Vazio = batem. */
-export function divergencias(l: LancamentoFatura, a: LancamentoApp): string[] {
+/** Final do cartão como o app o conhece: um final extra (cartão novo, virtual) vira o final principal do cartão. */
+export type FinalCanonico = (final: string) => string
+const semTroca: FinalCanonico = (f) => f
+
+/**
+ * Diferenças entre uma linha do extrato e um ou mais lançamentos do app (compra dividida). Vazio = batem.
+ * Com vários lançamentos, o valor comparado é a soma.
+ */
+export function divergencias(l: LancamentoFatura, a: LancamentoApp | LancamentoApp[], canon: FinalCanonico = semTroca): string[] {
+  const apps = Array.isArray(a) ? a : [a]
   const motivos: string[] = []
-  if (l.valorCentavos !== a.valorCentavos) {
-    motivos.push(`valor: extrato ${formatarBRL(l.valorCentavos)}, app ${formatarBRL(a.valorCentavos)}`)
+  const soma = apps.reduce((s, x) => s + x.valorCentavos, 0)
+  if (l.valorCentavos !== soma) {
+    motivos.push(`valor: extrato ${formatarBRL(l.valorCentavos)}, app ${formatarBRL(soma)}${apps.length > 1 ? ` (soma de ${apps.length})` : ''}`)
   }
-  if (l.final !== a.final) motivos.push(`cartão: extrato final ${l.final}, app final ${a.final}`)
+  const outroCartao = apps.find((x) => canon(l.final) !== x.final)
+  if (outroCartao) motivos.push(`cartão: extrato final ${l.final}, app final ${outroCartao.final}`)
   const numeroExtrato = l.parcela?.numero ?? 1
   const totalExtrato = l.parcela?.total ?? 1
-  if (numeroExtrato !== a.numero || totalExtrato !== a.total) {
-    motivos.push(`parcela: extrato ${numeroExtrato}/${totalExtrato}, app ${a.numero}/${a.total}`)
+  const outraParcela = apps.find((x) => numeroExtrato !== x.numero || totalExtrato !== x.total)
+  if (outraParcela) {
+    motivos.push(`parcela: extrato ${numeroExtrato}/${totalExtrato}, app ${outraParcela.numero}/${outraParcela.total}`)
   }
   return motivos
 }
@@ -86,6 +104,7 @@ export function compararFatura(
   finaisCadastrados: Set<string>,
   vinculos: VinculoSalvo[] = [],
   ignoradas: Set<string> = new Set(),
+  canon: FinalCanonico = semTroca,
 ): ResultadoFatura {
   // O app lança a parcela no mês do vencimento da fatura.
   const mes = fatura.mesVencimento ?? fatura.mesFatura
@@ -99,15 +118,19 @@ export function compararFatura(
   let conferidos = 0
   let vinculadosSalvos = 0
 
-  // Passo 0: vínculos salvos.
+  // Passo 0: vínculos salvos. Uma linha pode estar vinculada a várias parcelas (compra dividida).
   for (let i = linhas.length - 1; i >= 0; i--) {
     const l = linhas[i]
-    const v = vinculos.find((x) => x.chave_extrato === chaveDoExtrato(l))
-    if (!v) continue
-    const iApp = restantes.findIndex((a) => a.despesaId === v.despesa_id && a.numero === v.numero)
-    if (iApp >= 0) {
+    const chave = chaveDoExtrato(l)
+    const vs = vinculos.filter((x) => x.chave_extrato === chave)
+    if (vs.length === 0) continue
+    const indices = vs
+      .map((v) => restantes.findIndex((a) => a.despesaId === v.despesa_id && a.numero === v.numero))
+      .filter((x) => x >= 0)
+      .sort((x, y) => y - x)
+    if (indices.length > 0) {
       linhas.splice(i, 1)
-      restantes.splice(iApp, 1)
+      for (const x of indices) restantes.splice(x, 1)
       conferidos++
       vinculadosSalvos++
     }
@@ -122,7 +145,7 @@ export function compararFatura(
   const pendentes: LancamentoFatura[] = []
   for (const l of linhas) {
     const { numero, total } = numeroDo(l)
-    const i = restantes.findIndex((a) => a.final === l.final && a.valorCentavos === l.valorCentavos && a.numero === numero && a.total === total)
+    const i = restantes.findIndex((a) => a.final === canon(l.final) && a.valorCentavos === l.valorCentavos && a.numero === numero && a.total === total)
     if (i >= 0) {
       const [a] = restantes.splice(i, 1)
       conferidos++
@@ -131,12 +154,19 @@ export function compararFatura(
   }
 
   // Sem par exato: se houver uma única parcela de mesmo número e total com outro valor, é sugerida (a pessoa confirma).
+  // Compra dividida: várias parcelas de mesmo número e total, da mesma data, cuja soma é o valor da linha.
   const sugestoes: { linha: LancamentoFatura; app: LancamentoApp }[] = []
+  const sugestoesDivididas: { linha: LancamentoFatura; apps: LancamentoApp[] }[] = []
+  const usadasEmDivisao = new Set<string>()
   for (const l of pendentes) {
     naoLancados.push(l)
     const { numero, total } = numeroDo(l)
-    const candidatas = restantes.filter((a) => a.final === l.final && a.numero === numero && a.total === total)
-    if (candidatas.length === 1) sugestoes.push({ linha: l, app: candidatas[0] })
+    const candidatas = restantes.filter((a) => a.final === canon(l.final) && a.numero === numero && a.total === total && !usadasEmDivisao.has(a.id))
+    const mesmaData = candidatas.filter((a) => a.data === l.data)
+    if (mesmaData.length >= 2 && mesmaData.reduce((s, a) => s + a.valorCentavos, 0) === l.valorCentavos) {
+      sugestoesDivididas.push({ linha: l, apps: mesmaData })
+      for (const a of mesmaData) usadasEmDivisao.add(a.id)
+    } else if (candidatas.length === 1) sugestoes.push({ linha: l, app: candidatas[0] })
   }
 
   const finaisCsv = new Set([...fatura.cartoes.map((c) => c.final), ...todas.map((l) => l.final)])
@@ -150,6 +180,7 @@ export function compararFatura(
     ignorados,
     naoLancados,
     sugestoes,
+    sugestoesDivididas,
     naoNoExtrato: restantes.filter((a) => a.mesFatura === mes).sort((a, b) => a.data.localeCompare(b.data)),
     emOutraFatura,
     finaisSemCadastro,
@@ -164,12 +195,12 @@ export function compararFatura(
  */
 export function alertasVencimento(
   cartoes: CartaoFatura[],
-  contas: { nome: string; ultimos_digitos?: string | null; dia_vencimento: number | null }[],
+  contas: { id: string; nome: string; ultimos_digitos?: string | null; finais_extras?: string[] | null; dia_vencimento: number | null }[],
 ): string[] {
   const avisos: string[] = []
   for (const c of cartoes) {
     if (!c.vencimento) continue
-    const conta = contas.find((x) => x.ultimos_digitos === c.final)
+    const conta = contaDoFinal(contas, c.final)
     if (!conta) continue
     const dia = Number(c.vencimento.slice(8, 10))
     if (conta.dia_vencimento !== dia) {
@@ -216,32 +247,65 @@ export async function buscarVinculos(): Promise<VinculoSalvo[]> {
   return (data ?? []) as VinculoSalvo[]
 }
 
-/** Grava o vínculo. Uma linha do extrato e uma parcela só podem estar em um vínculo: o antigo é substituído. */
-export async function salvarVinculo(v: { chave: string; a: LancamentoApp; divergente: boolean; resumo: string }): Promise<void> {
+/**
+ * Grava o vínculo de uma linha do extrato com uma ou mais parcelas do app (compra dividida).
+ * Uma parcela só pode estar em um vínculo, e a linha perde os vínculos antigos: são substituídos.
+ */
+export async function salvarVinculo(v: { chave: string; apps: LancamentoApp[]; divergente: boolean; resumo: string }): Promise<void> {
   const { error: e1 } = await supabase.from('conferencias_vinculos').delete().eq('chave_extrato', v.chave)
   if (e1) throw e1
-  const { error: e2 } = await supabase.from('conferencias_vinculos').delete().eq('despesa_id', v.a.despesaId).eq('numero', v.a.numero)
-  if (e2) throw e2
-  const { error } = await supabase.from('conferencias_vinculos').insert({
-    chave_extrato: v.chave,
-    despesa_id: v.a.despesaId,
-    numero: v.a.numero,
-    divergente: v.divergente,
-    resumo: v.resumo,
-  })
+  for (const a of v.apps) {
+    const { error: e2 } = await supabase.from('conferencias_vinculos').delete().eq('despesa_id', a.despesaId).eq('numero', a.numero)
+    if (e2) throw e2
+  }
+  const { error } = await supabase.from('conferencias_vinculos').insert(
+    v.apps.map((a) => ({ chave_extrato: v.chave, despesa_id: a.despesaId, numero: a.numero, divergente: v.divergente, resumo: v.resumo })),
+  )
   if (error) throw error
 }
 
-export async function desfazerVinculo(id: string): Promise<void> {
-  const { error } = await supabase.from('conferencias_vinculos').delete().eq('id', id)
+/** Desfaz o vínculo da linha do extrato (com todas as parcelas a que ela estava vinculada). */
+export async function desfazerVinculo(chave: string): Promise<void> {
+  const { error } = await supabase.from('conferencias_vinculos').delete().eq('chave_extrato', chave)
   if (error) throw error
+}
+
+/** Vínculos salvos agrupados pela linha do extrato (uma linha pode ter várias parcelas). */
+export function agruparVinculos(vinculos: VinculoSalvo[]): { chave: string; resumo: string; divergente: boolean; parcelas: number }[] {
+  const grupos = new Map<string, { chave: string; resumo: string; divergente: boolean; parcelas: number }>()
+  for (const v of vinculos) {
+    const g = grupos.get(v.chave_extrato)
+    if (g) {
+      g.parcelas++
+      g.divergente ||= v.divergente
+    } else grupos.set(v.chave_extrato, { chave: v.chave_extrato, resumo: v.resumo, divergente: v.divergente, parcelas: 1 })
+  }
+  return [...grupos.values()]
+}
+
+/** Texto curto de um lançamento do app (loja, parcela e valor). */
+export function rotuloApp(a: LancamentoApp): string {
+  return `${a.loja ?? 'sem loja'}${a.total > 1 ? ` (${a.numero}/${a.total})` : ''} · ${formatarBRL(a.valorCentavos)}`
 }
 
 /** Texto curto do vínculo, para a lista de vínculos salvos. */
-export function resumoDoVinculo(l: LancamentoFatura, a: LancamentoApp): string {
+export function resumoDoVinculo(l: LancamentoFatura, a: LancamentoApp | LancamentoApp[]): string {
+  const apps = Array.isArray(a) ? a : [a]
   const parteExtrato = `${formatarDiaMes(l.data)} ${l.descricao}${l.parcela ? ` (${l.parcela.numero}/${l.parcela.total})` : ''} · final ${l.final} · ${formatarBRL(l.valorCentavos)}`
-  const parteApp = `${a.loja ?? 'sem loja'}${a.total > 1 ? ` (${a.numero}/${a.total})` : ''} · ${formatarBRL(a.valorCentavos)}`
-  return `${parteExtrato} ↔ ${parteApp}`
+  return `${parteExtrato} ↔ ${apps.map(rotuloApp).join(' + ')}`
+}
+
+/**
+ * Parcelas do app que parecem uma compra dividida (mesmo cartão, data e parcela, em despesas diferentes),
+ * para oferecer o vínculo de uma linha do extrato com todas de uma vez.
+ */
+export function comprasDivididas(apps: LancamentoApp[]): LancamentoApp[][] {
+  const grupos = new Map<string, LancamentoApp[]>()
+  for (const a of apps) {
+    const k = [a.final, a.data, a.numero, a.total].join('|')
+    grupos.set(k, [...(grupos.get(k) ?? []), a])
+  }
+  return [...grupos.values()].filter((g) => g.length >= 2 && new Set(g.map((a) => a.despesaId)).size === g.length)
 }
 
 /**
@@ -250,11 +314,12 @@ export function resumoDoVinculo(l: LancamentoFatura, a: LancamentoApp): string {
  */
 export function lancamentoParaSugestao(
   l: LancamentoFatura,
-  contas: { id: string; ultimos_digitos?: string | null; forma_pagamento_id: string }[],
+  contas: { id: string; ultimos_digitos?: string | null; finais_extras?: string[] | null; forma_pagamento_id: string }[],
   mesFatura: DataISO,
+  dePara?: DePara,
 ): SugestaoLancamento {
   const avisos: string[] = []
-  const conta = contas.find((c) => c.ultimos_digitos === l.final)
+  const conta = contaDoFinal(contas, l.final)
   if (!conta) avisos.push(`Cartão final ${l.final} não cadastrado: escolha a forma e a conta.`)
   const total = l.parcela?.total ?? 1
   // A parcela desta linha cai em mesFatura; a 1ª parcela, n−1 meses antes.
@@ -264,7 +329,8 @@ export function lancamentoParaSugestao(
   return {
     valorTexto: centavosParaInput(l.valorCentavos * total),
     data: l.data,
-    loja: l.descricao,
+    loja: lojaDoDePara(dePara, l.descricao) ?? l.descricao,
+    lojaOrigem: l.descricao,
     formaId: conta?.forma_pagamento_id ?? null,
     contaId: conta?.id ?? null,
     parcelas: total,
@@ -329,6 +395,13 @@ export async function registrarProcessamento(nomeArquivo: string, fatura: Fatura
     soma_extrato: r.somaExtratoCentavos,
   })
   if (error) throw error
+}
+
+/** Apaga o histórico de processamentos anteriores à data. Devolve quantos foram apagados. */
+export async function limparLogConferencias(antesDe: DataISO): Promise<number> {
+  const { data, error } = await supabase.from('conferencias_arquivos').delete().lt('criado_em', `${antesDe}T00:00:00`).select('id')
+  if (error) throw error
+  return (data ?? []).length
 }
 
 export async function buscarLogConferencias(): Promise<ProcessamentoConferencia[]> {

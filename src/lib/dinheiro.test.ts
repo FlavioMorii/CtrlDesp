@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centavosParaInput, completarCentavos, formatarBRL, parseBRL, parsePercentual } from './dinheiro'
+import { centavosParaInput, completarCentavos, formatarBRL, mascararValor, parseBRL, parsePercentual } from './dinheiro'
 
 describe('formatarBRL', () => {
   it('formata com milhar e centavos', () => {
@@ -53,5 +53,37 @@ describe('completarCentavos', () => {
     expect(completarCentavos('12.50')).toBe('12.50')
     expect(completarCentavos('abc')).toBe('abc')
     expect(completarCentavos('')).toBe('')
+  })
+})
+
+describe('mascararValor', () => {
+  it('digitos entram pela direita com 2 casas', () => {
+    expect(mascararValor('1', '')).toBe('0,01')
+    expect(mascararValor('0,012', '0,01')).toBe('0,12')
+    expect(mascararValor('0,123', '0,12')).toBe('1,23')
+    expect(mascararValor('1,234', '1,23')).toBe('12,34')
+    expect(mascararValor('1.234,567', '1.234,56')).toBe('12.345,67')
+  })
+  it('apagar tira o ultimo digito', () => {
+    expect(mascararValor('12,3', '12,34')).toBe('1,23')
+    expect(mascararValor('0,0', '0,01')).toBe('')
+    expect(mascararValor('', '0,01')).toBe('')
+  })
+  it('texto colado e lido como valor', () => {
+    expect(mascararValor('12,5', '')).toBe('12,50')
+    expect(mascararValor('R$ 1.234,56', '')).toBe('1.234,56')
+    expect(mascararValor('150', '')).toBe('150,00')
+  })
+  it('ignora letras e zero', () => {
+    expect(mascararValor('a', '')).toBe('')
+    expect(mascararValor('0', '')).toBe('')
+  })
+  it('negativo so quando permitido', () => {
+    expect(mascararValor('-', '', true)).toBe('-')
+    expect(mascararValor('-5', '-', true)).toBe('-0,05')
+    expect(mascararValor('-5', '', false)).toBe('0,05')
+  })
+  it('resultado e lido de volta por parseBRL', () => {
+    expect(parseBRL(mascararValor('1.234,567', '1.234,56'))).toBe(1234567)
   })
 })

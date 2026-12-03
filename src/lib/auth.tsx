@@ -16,6 +16,13 @@ export async function sairDoApp(confirmar: (mensagem: string) => Promise<boolean
   if (!(await confirmar(pergunta))) return
   await supabase.auth.signOut()
   await limparCache(true)
+  // Dados guardados no navegador (ex.: último arquivo da conferência de fatura) também saem do aparelho.
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('conferencia-fatura-')) localStorage.removeItem(k)
+    sessionStorage.clear()
+  } catch {
+    /* sem armazenamento */
+  }
   window.location.href = '/'
 }
 

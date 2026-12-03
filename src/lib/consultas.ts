@@ -172,16 +172,3 @@ export function valorEmAberto(i: { valor_centavos: number; recebido_centavos: nu
   if (i.recebido_em) return 0
   return Math.max(0, Number(i.valor_centavos) - Number(i.recebido_centavos))
 }
-
-/** Recebe um valor numa parcela específica (parcial ou total). */
-export async function receberItem(parcelaId: string, responsavelId: string, valor: number, data: DataISO) {
-  const { error } = await supabase.rpc('receber_item', { p_parcela_id: parcelaId, p_responsavel_id: responsavelId, p_valor: valor, p_data: data })
-  if (error) throw error
-}
-
-/** Recebe um valor de um terceiro e dá baixa nas parcelas em aberto, das compras mais antigas. */
-export async function receberDeTerceiro(responsavelId: string, valor: number, data: DataISO): Promise<{ recebido: number; parcelas: number }> {
-  const { data: r, error } = await supabase.rpc('receber_de_terceiro', { p_responsavel_id: responsavelId, p_valor: valor, p_data: data })
-  if (error) throw error
-  return r as { recebido: number; parcelas: number }
-}

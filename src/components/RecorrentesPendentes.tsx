@@ -5,6 +5,7 @@ import type { CtxFormas } from '../lib/despesa'
 import { definirOcultarNaoVencidas, ocultarNaoVencidas } from '../lib/prefs'
 import type { DataISO } from '../lib/parcelas'
 import { mensagemErro } from '../lib/supabase'
+import CampoValor from './CampoValor'
 import {
   confirmarOcorrencia, dataDaOcorrencia, payloadDeOcorrencia, pularOcorrencia, ultimoValorConfirmado,
   type MesResolvido, type Recorrente,
@@ -133,13 +134,12 @@ export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos,
                     value={dataInicial(r)}
                     onChange={(e) => setDatas((d) => ({ ...d, [r.id]: e.target.value }))}
                   />
-                  <input
+                  <CampoValor
                     className="campo w-24 py-0.5 text-right text-sm tabular-nums"
-                    inputMode="decimal"
                     placeholder={sugestao ? centavosParaInput(sugestao) : '0,00'}
                     aria-label={`Valor de ${r.nome} neste mês`}
                     value={valorInicial(r)}
-                    onChange={(e) => setValores((v) => ({ ...v, [r.id]: e.target.value }))}
+                    onValor={(t) => setValores((v) => ({ ...v, [r.id]: t }))}
                   />
                   <button className="btn-primario px-2 py-0.5 text-xs" disabled={!online || ocupadoAqui} onClick={() => confirmar(r)}>
                     {ocupadoAqui ? '…' : 'Confirmar'}

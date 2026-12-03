@@ -48,3 +48,25 @@ export function ocultarTerceiros(): boolean {
 export function definirOcultarTerceiros(v: boolean) {
   gravar('ocultar_terceiros', v ? '1' : '0')
 }
+
+/** Ordem dos itens da tela Cadastros (lista de rotas). Vazia = ordem padrão. */
+export function ordemCadastros(): string[] {
+  try {
+    const v = JSON.parse(ler('ordem_cadastros') ?? '[]')
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+export function definirOrdemCadastros(ordem: string[]) {
+  gravar('ordem_cadastros', JSON.stringify(ordem))
+}
+
+/** Aplica a ordem salva a uma lista; itens novos (fora da ordem salva) vão para o fim, na ordem padrão. */
+export function ordenarPor<T>(itens: T[], ordem: string[], chave: (t: T) => string): T[] {
+  const pos = new Map(ordem.map((k, i) => [k, i]))
+  return [...itens]
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => (pos.get(chave(a.t)) ?? ordem.length + a.i) - (pos.get(chave(b.t)) ?? ordem.length + b.i))
+    .map((x) => x.t)
+}

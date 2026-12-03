@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { useCadastros } from '../lib/cadastros'
+import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import {
+  agruparVinculos,
   alertasVencimento,
   buscarLogConferencias,
   registrarProcessamento,
@@ -11,13 +12,17 @@ import {
   buscarVinculos,
   chaveDoExtrato,
   compararFatura,
+  comprasDivididas,
   desfazerIgnorado,
   desfazerVinculo,
   divergencias,
   lancamentoParaSugestao,
+  limparLogConferencias,
   resumoDoVinculo,
+  rotuloApp,
   salvarIgnorado,
   salvarVinculo,
+  type FinalCanonico,
   type IgnoradoSalvo,
   type LancamentoApp,
   type ResultadoFatura,
@@ -26,16 +31,39 @@ import {
 import { decodificarArquivo, lerFaturaCsv, type FaturaCsv, type LancamentoFatura } from '../lib/faturaCsv'
 import { formatarBRL } from '../lib/dinheiro'
 import { ajustarValorParcela } from '../lib/ajusteParcela'
-import { useEstadoSessao } from '../lib/estadoSessao'
-import { formatarData, formatarDiaMes, rotuloMesFatura, rotuloMesLongo } from '../lib/parcelas'
+import { associarFinal, contaDoFinal, finaisDaConta } from '../lib/cartoes'
+import { aprenderLoja, deveAprender, lojaDoDePara, useDePara } from '../lib/deParaLojas'
+import { useEstadoLocal } from '../lib/estadoSessao'
+import { db } from '../lib/localdb'
+import { dataNoMes, formatarData, formatarDiaMes, hojeISO, parseISO, rotuloMesFatura, rotuloMesLongo, somarMeses, type DataISO } from '../lib/parcelas'
 import { useOnline } from '../lib/online'
 import { mensagemErro } from '../lib/supabase'
+import type { Conta } from '../lib/tipos'
+import { useConfirmacao } from '../components/Confirmar'
 
 /** Vínculo escolhido à mão, esperando a confirmação quando os dados divergem. */
 interface Pedido {
   lanc: LancamentoFatura
-  app: LancamentoApp
+  apps: LancamentoApp[]
   motivos: string[]
+}
+
+/** Mesmo dia do mês anterior (padrão para limpar o histórico). */
+function umMesAntes(hoje: DataISO): DataISO {
+  const h = parseISO(hoje)
+  const r = somarMeses(h.a, h.m, -1)
+  return dataNoMes(r.a, r.m, h.d)
+}
+
+/** Cartões com final cadastrado e a função que leva um final extra ao final principal do cartão. */
+function finaisDosCartoes(contas: Conta[]) {
+  const cartoes = contas.filter((c) => finaisDaConta(c).length > 0)
+  const principal = (c: Conta) => finaisDaConta(c)[0]
+  const canon: FinalCanonico = (f) => {
+    const c = contaDoFinal(cartoes, f)
+    return c ? principal(c) : f
+  }
+  return { cartoes, principal, canon, todos: new Set(cartoes.flatMap(finaisDaConta)) }
 }
 
 /** Confere a fatura do cartão com o CSV exportado pelo banco. */
@@ -43,11 +71,14 @@ export default function ConferenciaFatura() {
   const cad = useCadastros()
   const online = useOnline()
   const navigate = useNavigate()
-  // O arquivo fica na sessão: ao ir lançar uma compra e voltar, não é preciso escolher de novo.
-  const [texto, setTexto] = useEstadoSessao<string | null>('conferencia-fatura-csv', null)
-  const [nomeArq, setNomeArq] = useEstadoSessao<string>('conferencia-fatura-nome', '')
+  const { confirmar, dialogo } = useConfirmacao()
+  // O último arquivo fica guardado neste aparelho: dá para continuar o tratamento depois, sem importar de novo.
+  const [texto, setTexto] = useEstadoLocal<string | null>('conferencia-fatura-csv', null)
+  const [nomeArq, setNomeArq] = useEstadoLocal<string>('conferencia-fatura-nome', '')
+  const [importadoEm, setImportadoEm] = useEstadoLocal<string | null>('conferencia-fatura-em', null)
   const qc = useQueryClient()
   const logQ = useQuery({ queryKey: ['conferencias-log'], queryFn: buscarLogConferencias, enabled: online })
+  const dePara = useDePara()
   const fatura: FaturaCsv | null = useMemo(() => (texto ? lerFaturaCsv(texto) : null), [texto])
   const [resultado, setResultado] = useState<ResultadoFatura | null>(null)
   // Vínculos salvos (feitos à mão nesta ou em conferências anteriores).
@@ -55,6 +86,8 @@ export default function ConferenciaFatura() {
   // Linhas do extrato que a conferência desconsidera (pagamentos não lançados, estornos de teste).
   const [ignorados, setIgnorados] = useState<IgnoradoSalvo[]>([])
   const [escolhendo, setEscolhendo] = useState<{ lanc?: LancamentoFatura; app?: LancamentoApp } | null>(null)
+  // Vínculo de uma linha do extrato com vários lançamentos do app (ids das parcelas marcadas).
+  const [varios, setVarios] = useState<Set<string> | null>(null)
   const [pedido, setPedido] = useState<Pedido | null>(null)
   // A confirmação fica no topo da lista; ao escolher um lançamento lá embaixo, a tela rola até ela.
   const caixaConfirmacao = useRef<HTMLDivElement>(null)
@@ -62,12 +95,14 @@ export default function ConferenciaFatura() {
     if (pedido) caixaConfirmacao.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [pedido])
   const [erro, setErro] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const [limparAntes, setLimparAntes] = useState<DataISO>(() => umMesAntes(hojeISO()))
 
-  const cartoesCadastrados = cad.contas.filter((c) => c.ultimos_digitos)
-  const finaisCadastrados = new Set(cartoesCadastrados.map((c) => c.ultimos_digitos as string))
+  const { cartoes: cartoesCadastrados, canon } = finaisDosCartoes(cad.contas)
+  const cartoesCredito = cad.contas.filter((c) => c.ativa && cad.formas.find((f) => f.id === c.forma_pagamento_id)?.tipo === 'credito')
 
-  // Ao voltar de outra tela (ex.: depois de lançar ou alterar uma compra), refaz a conferência com o arquivo guardado.
+  // Ao voltar de outra tela (ex.: depois de lançar ou alterar uma compra) ou reabrir o app, refaz a conferência com o arquivo guardado.
   const autoRodou = useRef(false)
   useEffect(() => {
     if (!autoRodou.current && texto && online && cad.contas.length > 0) {
@@ -77,10 +112,16 @@ export default function ConferenciaFatura() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texto, online, cad.contas.length])
 
+  function fecharEscolha() {
+    setEscolhendo(null)
+    setVarios(null)
+  }
+
   async function escolherArquivo(arquivo: File | undefined) {
     setErro(null)
+    setAviso(null)
     setResultado(null)
-    setEscolhendo(null)
+    fecharEscolha()
     setPedido(null)
     if (!arquivo) return
     try {
@@ -88,25 +129,39 @@ export default function ConferenciaFatura() {
       const f = lerFaturaCsv(novo)
       if (!f.mesFatura) throw new Error('Não encontrei o mês da fatura no arquivo ("Fatura Aberta - Mês/Ano").')
       if (f.lancamentos.length === 0) throw new Error('Não encontrei a lista de lançamentos no arquivo.')
+      autoRodou.current = false
       setTexto(novo)
       setNomeArq(arquivo.name)
+      setImportadoEm(new Date().toISOString())
     } catch (e) {
       setErro(mensagemErro(e))
     }
   }
 
-  async function comparar() {
+  async function descartarArquivo() {
+    if (!(await confirmar('Descartar o arquivo guardado? Para continuar a conferência depois, será preciso importá-lo de novo. Os vínculos e as linhas ignoradas continuam salvos.'))) return
+    setTexto(null)
+    setNomeArq('')
+    setImportadoEm(null)
+    setResultado(null)
+    fecharEscolha()
+    setPedido(null)
+  }
+
+  /** Compara o arquivo com o app. As contas podem vir atualizadas (ex.: logo depois de associar um final a um cartão). */
+  async function comparar(contasAtuais: Conta[] = cad.contas) {
     if (!fatura?.mesFatura && !fatura?.mesVencimento) return
     setErro(null)
     setOcupado(true)
     try {
-      const finais = new Set([...fatura.cartoes.map((c) => c.final), ...fatura.lancamentos.map((l) => l.final)])
-      const contas = cartoesCadastrados.filter((c) => finais.has(c.ultimos_digitos as string)).map((c) => ({ id: c.id, final: c.ultimos_digitos as string }))
+      const fc = finaisDosCartoes(contasAtuais)
+      const finaisCsv = new Set([...fatura.cartoes.map((c) => c.final), ...fatura.lancamentos.map((l) => l.final)])
+      const contas = fc.cartoes.filter((c) => finaisDaConta(c).some((f) => finaisCsv.has(f))).map((c) => ({ id: c.id, final: fc.principal(c) }))
       const mesApp = fatura.mesVencimento ?? fatura.mesFatura!
       const [lancApp, salvos, ign] = await Promise.all([buscarLancamentosApp(mesApp, contas), buscarVinculos(), buscarIgnorados()])
       setVinculos(salvos)
       setIgnorados(ign)
-      const r = compararFatura(fatura, lancApp, finaisCadastrados, salvos, new Set(ign.map((i) => i.chave_extrato)))
+      const r = compararFatura(fatura, lancApp, fc.todos, salvos, new Set(ign.map((i) => i.chave_extrato)), fc.canon)
       setResultado(r)
       // Log do processamento: quem comparou, quando e o resultado.
       try {
@@ -115,7 +170,7 @@ export default function ConferenciaFatura() {
       } catch (e) {
         setErro(`Conferência feita, mas o log não foi gravado: ${mensagemErro(e)}`)
       }
-      setEscolhendo(null)
+      fecharEscolha()
       setPedido(null)
     } catch (e) {
       setErro(mensagemErro(e))
@@ -125,14 +180,20 @@ export default function ConferenciaFatura() {
   }
 
   // Grava o vínculo (vale para as próximas conferências) e compara de novo para refletir na tela.
-  // Com ajustarValor, a parcela do app passa a ter o valor do extrato (a diferença vai para a última parcela).
-  async function vincular(lanc: LancamentoFatura, app: LancamentoApp, opcoes: { ajustarValor: boolean; divergente: boolean }) {
+  // Com ajustarValor (só com um lançamento), a parcela do app passa a ter o valor do extrato (a diferença vai para a última parcela).
+  async function vincular(lanc: LancamentoFatura, apps: LancamentoApp[], opcoes: { ajustarValor: boolean; divergente: boolean }) {
     setErro(null)
     setOcupado(true)
     try {
-      if (opcoes.ajustarValor) await ajustarValorParcela(app.despesaId, app.numero, lanc.valorCentavos)
-      await salvarVinculo({ chave: chaveDoExtrato(lanc), a: app, divergente: opcoes.divergente, resumo: resumoDoVinculo(lanc, app) })
-      setEscolhendo(null)
+      if (opcoes.ajustarValor && apps.length === 1) await ajustarValorParcela(apps[0].despesaId, apps[0].numero, lanc.valorCentavos)
+      await salvarVinculo({ chave: chaveDoExtrato(lanc), apps, divergente: opcoes.divergente, resumo: resumoDoVinculo(lanc, apps) })
+      // Aprende o nome da loja: na próxima vez, o texto do banco já sugere a loja usada no app.
+      const lojas = [...new Set(apps.map((a) => a.loja?.trim()).filter(Boolean))] as string[]
+      if (lojas.length === 1 && deveAprender(lanc.descricao, lojas[0])) {
+        await aprenderLoja(lanc.descricao, lojas[0]).catch(() => undefined)
+        await qc.invalidateQueries({ queryKey: ['de-para-lojas'] })
+      }
+      fecharEscolha()
       setPedido(null)
       await comparar()
     } catch (e) {
@@ -142,12 +203,13 @@ export default function ConferenciaFatura() {
     }
   }
 
-  async function desfazer(v: VinculoSalvo) {
+  async function executar(acao: () => Promise<unknown>, contas?: () => Promise<Conta[]>) {
     setErro(null)
+    setAviso(null)
     setOcupado(true)
     try {
-      await desfazerVinculo(v.id)
-      await comparar()
+      await acao()
+      await comparar(contas ? await contas() : undefined)
     } catch (e) {
       setErro(mensagemErro(e))
     } finally {
@@ -155,85 +217,117 @@ export default function ConferenciaFatura() {
     }
   }
 
+  const desfazer = (chave: string) => executar(() => desfazerVinculo(chave))
   // Desconsidera a linha do extrato (salva) e compara de novo.
-  async function ignorar(l: LancamentoFatura) {
-    setErro(null)
-    setOcupado(true)
-    try {
-      await salvarIgnorado(l)
-      await comparar()
-    } catch (e) {
-      setErro(mensagemErro(e))
-    } finally {
-      setOcupado(false)
-    }
-  }
+  const ignorar = (l: LancamentoFatura) => executar(() => salvarIgnorado(l))
+  const considerarDeNovo = (i: IgnoradoSalvo) => executar(() => desfazerIgnorado(i.id))
 
-  async function considerarDeNovo(i: IgnoradoSalvo) {
-    setErro(null)
-    setOcupado(true)
-    try {
-      await desfazerIgnorado(i.id)
-      await comparar()
-    } catch (e) {
-      setErro(mensagemErro(e))
-    } finally {
-      setOcupado(false)
-    }
+  // Final novo (cartão reemitido, virtual): passa a ser do cartão escolhido e a conferência é refeita.
+  function associar(final: string, contaId: string) {
+    const conta = cad.contas.find((c) => c.id === contaId)
+    if (!conta) return
+    void executar(
+      async () => {
+        await associarFinal(conta, final)
+        await atualizarCadastros()
+        setAviso(`Final ${final} associado ao cartão ${conta.nome}. Ele também vale para as mensagens do banco.`)
+      },
+      () => db.contas.toArray(),
+    )
   }
 
   // Vincula; se os dados divergirem, pede confirmação antes.
-  function escolherPar(lanc: LancamentoFatura, app: LancamentoApp) {
-    const motivos = divergencias(lanc, app)
-    if (motivos.length === 0) void vincular(lanc, app, { ajustarValor: false, divergente: false })
-    else setPedido({ lanc, app, motivos })
+  function escolherPar(lanc: LancamentoFatura, apps: LancamentoApp[]) {
+    if (apps.length === 0) return
+    const motivos = divergencias(lanc, apps, canon)
+    if (motivos.length === 0) void vincular(lanc, apps, { ajustarValor: false, divergente: false })
+    else setPedido({ lanc, apps, motivos })
   }
 
   function criarLancamento(l: LancamentoFatura) {
     const mesApp = (fatura?.mesVencimento ?? fatura?.mesFatura) as string
-    const sugestao = lancamentoParaSugestao(l, cartoesCadastrados.map((c) => ({ id: c.id, ultimos_digitos: c.ultimos_digitos, forma_pagamento_id: c.forma_pagamento_id })), mesApp)
+    const sugestao = lancamentoParaSugestao(l, cartoesCadastrados, mesApp, dePara.data)
     navigate('/', { state: { sugestao, retornar: '/conferencia-fatura' } })
+  }
+
+  async function limparHistorico() {
+    if (!(await confirmar(`Apagar o histórico de processamentos anteriores a ${formatarData(limparAntes)}? Os vínculos e as linhas ignoradas não são afetados.`))) return
+    setErro(null)
+    setAviso(null)
+    setOcupado(true)
+    try {
+      const n = await limparLogConferencias(limparAntes)
+      await qc.invalidateQueries({ queryKey: ['conferencias-log'] })
+      setAviso(n > 0 ? `${n} processamento(s) apagado(s) do histórico.` : 'Nenhum processamento anterior a essa data.')
+    } catch (e) {
+      setErro(mensagemErro(e))
+    } finally {
+      setOcupado(false)
+    }
   }
 
   const somaConfere = fatura && fatura.subtotalCentavos !== null
     ? fatura.lancamentos.reduce((s, l) => s + l.valorCentavos, 0) === fatura.subtotalCentavos
     : null
+  const divididasNoApp = resultado ? comprasDivididas(resultado.naoNoExtrato) : []
+  const vinculosAgrupados = agruparVinculos(vinculos)
 
   return (
     <div className="mx-auto max-w-2xl space-y-3">
+      {dialogo}
       <h2 className="text-lg font-semibold">Conferência de fatura com o CSV</h2>
       <p className="text-sm text-slate-600">
         Escolha o arquivo CSV da fatura exportado do banco. O app compara cada lançamento com as parcelas da fatura,
         pelo final do cartão e pelo valor. O cartão precisa ter os 4 últimos dígitos cadastrados.
       </p>
-      <input
-        type="file"
-        accept=".csv,text/csv"
-        className="campo py-1 text-sm"
-        onChange={(e) => escolherArquivo(e.target.files?.[0])}
-      />
+      <label className="block text-sm">
+        <span className="rotulo">{texto ? 'Importar outro arquivo' : 'Arquivo da fatura'}</span>
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          className="campo py-1 text-sm"
+          onChange={(e) => {
+            void escolherArquivo(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+      </label>
+      {texto && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <span className="min-w-0">
+            Último arquivo importado: <strong className="text-slate-800">{nomeArq || 'arquivo sem nome'}</strong>
+            {importadoEm && <> · em {new Date(importadoEm).toLocaleString('pt-BR')}</>}
+            <span className="block">Fica guardado neste aparelho até importar outro ou descartar.</span>
+          </span>
+          <button className="btn-secundario py-0.5 text-xs" disabled={ocupado} onClick={descartarArquivo}>Descartar arquivo</button>
+        </div>
+      )}
       {!online && <p className="text-sm text-slate-500">Sem conexão: a comparação precisa de internet.</p>}
       {erro && <p className="text-red-700">{erro}</p>}
+      {aviso && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{aviso}</p>}
 
       {fatura && (
         <section className="cartao space-y-2 text-sm">
           <p>
-            <span className="font-semibold">{rotuloMesLongo(fatura.mesFatura!)}</span> · {fatura.lancamentos.length} lançamentos
+            <span className="font-semibold">{fatura.mesFatura ? rotuloMesLongo(fatura.mesFatura) : 'Fatura'}</span> · {fatura.lancamentos.length} lançamentos
             {fatura.subtotalCentavos !== null && (
               <> · subtotal do banco {formatarBRL(fatura.subtotalCentavos)}{somaConfere === false ? ' (não bate com a soma das linhas)' : ''}</>
             )}
           </p>
           <ul className="space-y-0.5 text-slate-600">
-            {fatura.cartoes.map((c) => (
-              <li key={c.final}>
-                Final {c.final}{c.valorCentavos !== null ? ` · ${formatarBRL(c.valorCentavos)}` : ''}{c.vencimento ? ` · vence ${formatarData(c.vencimento)}` : ''}
-              </li>
-            ))}
+            {fatura.cartoes.map((c) => {
+              const conta = contaDoFinal(cartoesCadastrados, c.final)
+              return (
+                <li key={c.final}>
+                  Final {c.final}{conta ? ` (${conta.nome})` : ''}{c.valorCentavos !== null ? ` · ${formatarBRL(c.valorCentavos)}` : ''}{c.vencimento ? ` · vence ${formatarData(c.vencimento)}` : ''}
+                </li>
+              )
+            })}
           </ul>
-          {alertasVencimento(fatura.cartoes, cad.contas).map((aviso) => (
-            <p key={aviso} className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{aviso}</p>
+          {alertasVencimento(fatura.cartoes, cad.contas).map((a) => (
+            <p key={a} className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{a}</p>
           ))}
-          <button className="btn-primario" disabled={ocupado || !online} onClick={comparar}>
+          <button className="btn-primario" disabled={ocupado || !online} onClick={() => comparar()}>
             {ocupado ? 'Comparando…' : resultado ? 'Comparar de novo' : 'Comparar com o app'}
           </button>
         </section>
@@ -270,40 +364,50 @@ export default function ConferenciaFatura() {
           )}
 
           {resultado.finaisSemCadastro.length > 0 && (
-            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-              Cartões sem final cadastrado: {resultado.finaisSemCadastro.join(', ')}. Cadastre-os em Formas de pagamento (campo dígitos) para conferir.
-            </p>
+            <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <p>
+                Cartões sem final cadastrado: <strong>{resultado.finaisSemCadastro.join(', ')}</strong>. Se for um cartão que já existe com outro número
+                (cartão reemitido, cartão virtual de uma compra), associe o final ao cartão. Se for um cartão novo, cadastre-o em Formas de pagamento.
+              </p>
+              {resultado.finaisSemCadastro.map((f) => (
+                <label key={f} className="flex flex-wrap items-center gap-2">
+                  <span>Final {f} é do cartão</span>
+                  <select className="campo w-auto py-1 text-sm" value="" disabled={ocupado || !online} onChange={(e) => e.target.value && associar(f, e.target.value)}>
+                    <option value="">escolha…</option>
+                    {cartoesCredito.map((c) => (
+                      <option key={c.id} value={c.id}>{c.nome}{c.ultimos_digitos ? ` (final ${c.ultimos_digitos})` : ''}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
           )}
 
           {pedido && (
-            <div ref={caixaConfirmacao} className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm space-y-2">
+            <div ref={caixaConfirmacao} className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
               <p className="font-medium text-amber-900">Os dados não batem:</p>
               <ul className="list-disc pl-5 text-amber-900">
                 {pedido.motivos.map((m) => <li key={m}>{m}</li>)}
               </ul>
-              {pedido.motivos.some((m) => m.startsWith('valor')) && (
+              {pedido.apps.length === 1 && pedido.motivos.some((m) => m.startsWith('valor')) && (
                 <p className="text-xs text-amber-900">
-                  Ao ajustar, a parcela {pedido.app.numero}/{pedido.app.total} do app passa para {formatarBRL(pedido.lanc.valorCentavos)}.{' '}
-                  {pedido.app.numero < pedido.app.total
-                    ? `A diferença sai da última parcela (${pedido.app.total}/${pedido.app.total}); o total da compra não muda.`
+                  Ao ajustar, a parcela {pedido.apps[0].numero}/{pedido.apps[0].total} do app passa para {formatarBRL(pedido.lanc.valorCentavos)}.{' '}
+                  {pedido.apps[0].numero < pedido.apps[0].total
+                    ? `A diferença sai da última parcela (${pedido.apps[0].total}/${pedido.apps[0].total}); o total da compra não muda.`
                     : 'Como é a última parcela, o total da compra muda pela diferença.'}
                 </p>
               )}
-              <div className="flex gap-2">
-                {pedido.motivos.some((m) => m.startsWith('valor')) && (
+              <div className="flex flex-wrap gap-2">
+                {pedido.apps.length === 1 && pedido.motivos.some((m) => m.startsWith('valor')) && (
                   <button
                     className="btn-primario py-1 text-sm"
                     disabled={ocupado}
-                    onClick={() => vincular(pedido.lanc, pedido.app, { ajustarValor: true, divergente: pedido.motivos.some((m) => !m.startsWith('valor')) })}
+                    onClick={() => vincular(pedido.lanc, pedido.apps, { ajustarValor: true, divergente: pedido.motivos.some((m) => !m.startsWith('valor')) })}
                   >
                     Vincular e ajustar o valor do app
                   </button>
                 )}
-                <button
-                  className="btn-secundario py-1 text-sm"
-                  disabled={ocupado}
-                  onClick={() => vincular(pedido.lanc, pedido.app, { ajustarValor: false, divergente: true })}
-                >
+                <button className="btn-secundario py-1 text-sm" disabled={ocupado} onClick={() => vincular(pedido.lanc, pedido.apps, { ajustarValor: false, divergente: true })}>
                   Vincular sem alterar
                 </button>
                 <button className="btn-secundario py-1 text-sm" onClick={() => setPedido(null)}>Cancelar</button>
@@ -325,16 +429,18 @@ export default function ConferenciaFatura() {
             </details>
           )}
 
-          {vinculos.length > 0 && (
+          {vinculosAgrupados.length > 0 && (
             <details className="cartao text-sm">
-              <summary className="cursor-pointer font-semibold">Vínculos salvos ({vinculos.length})</summary>
+              <summary className="cursor-pointer font-semibold">Vínculos salvos ({vinculosAgrupados.length})</summary>
               <ul className="mt-2 divide-y divide-slate-100">
-                {vinculos.map((v) => (
-                  <li key={v.id} className="flex items-start justify-between gap-2 py-1.5">
+                {vinculosAgrupados.map((v) => (
+                  <li key={v.chave} className="flex items-start justify-between gap-2 py-1.5">
                     <span className="min-w-0 text-xs text-slate-600">
-                      {v.resumo}{v.divergente && <span className="ml-1 text-amber-700">(valor/dados diferentes, confirmado)</span>}
+                      {v.resumo}
+                      {v.parcelas > 1 && <span className="ml-1 text-slate-500">({v.parcelas} lançamentos)</span>}
+                      {v.divergente && <span className="ml-1 text-amber-700">(valor/dados diferentes, confirmado)</span>}
                     </span>
-                    <button className="btn-secundario shrink-0 py-0.5 text-xs" disabled={ocupado || !online} onClick={() => desfazer(v)}>Desfazer</button>
+                    <button className="btn-secundario shrink-0 py-0.5 text-xs" disabled={ocupado || !online} onClick={() => desfazer(v.chave)}>Desfazer</button>
                   </li>
                 ))}
               </ul>
@@ -348,20 +454,35 @@ export default function ConferenciaFatura() {
                 {resultado.naoLancados.map((l, i) => {
                   const aberto = escolhendo?.lanc === l
                   const sug = resultado.sugestoes.find((x) => x.linha === l)
+                  const dividida = resultado.sugestoesDivididas.find((x) => x.linha === l)
+                  const lojaApp = lojaDoDePara(dePara.data, l.descricao)
+                  const marcados = aberto && varios ? resultado.naoNoExtrato.filter((a) => varios.has(a.id)) : []
+                  const somaMarcados = marcados.reduce((s, a) => s + a.valorCentavos, 0)
                   return (
                     <li key={i} className="space-y-2 py-2">
                       <div className="flex justify-between gap-2">
-                        <span className="min-w-0 truncate">
-                          {formatarDiaMes(l.data)} · {l.descricao} {l.parcela ? `(${l.parcela.numero}/${l.parcela.total})` : ''} · final {l.final}
-                          {l.parcela && l.parcela.total > 1 ? ` · total estimado ${formatarBRL(l.valorCentavos * l.parcela.total)}` : ''}
+                        <span className="min-w-0">
+                          <span className="block truncate">
+                            {formatarDiaMes(l.data)} · {l.descricao} {l.parcela ? `(${l.parcela.numero}/${l.parcela.total})` : ''} · final {l.final}
+                            {l.parcela && l.parcela.total > 1 ? ` · total estimado ${formatarBRL(l.valorCentavos * l.parcela.total)}` : ''}
+                          </span>
+                          {lojaApp && <span className="block truncate text-xs text-slate-500">no app costuma ser: {lojaApp}</span>}
                         </span>
                         <span className="shrink-0 tabular-nums">{formatarBRL(l.valorCentavos)}</span>
                       </div>
                       {sug && (
                         <div className="rounded bg-amber-50 p-2 text-xs text-amber-900">
                           No app parece ser a parcela {sug.app.numero}/{sug.app.total}, de {formatarBRL(sug.app.valorCentavos)}.{' '}
-                          <button className="underline" disabled={ocupado || !online} onClick={() => escolherPar(l, sug.app)}>
+                          <button className="underline" disabled={ocupado || !online} onClick={() => escolherPar(l, [sug.app])}>
                             Vincular a esta
+                          </button>
+                        </div>
+                      )}
+                      {dividida && (
+                        <div className="rounded bg-amber-50 p-2 text-xs text-amber-900">
+                          No app parece ser uma compra dividida em {dividida.apps.length} lançamentos: {dividida.apps.map(rotuloApp).join(' + ')}.{' '}
+                          <button className="underline" disabled={ocupado || !online} onClick={() => escolherPar(l, dividida.apps)}>
+                            Vincular aos {dividida.apps.length}
                           </button>
                         </div>
                       )}
@@ -369,30 +490,85 @@ export default function ConferenciaFatura() {
                         <button
                           className="btn-secundario py-1 text-xs"
                           disabled={ocupado || !online || !resultado.naoNoExtrato.length}
-                          onClick={() => setEscolhendo(aberto ? null : { lanc: l })}
+                          onClick={() => {
+                            setVarios(null)
+                            setEscolhendo(aberto ? null : { lanc: l })
+                          }}
                         >
-                          {aberto ? 'Cancelar vínculo' : 'Vincular a um lançamento do app'}
+                          {aberto ? 'Cancelar vínculo' : 'Vincular a lançamento(s) do app'}
                         </button>
                         <button className="btn-primario py-1 text-xs" onClick={() => criarLancamento(l)}>Criar lançamento</button>
                         <button className="btn-secundario py-1 text-xs" disabled={ocupado || !online} onClick={() => ignorar(l)}>Ignorar esta linha</button>
                       </div>
-                      {aberto && (
+                      {aberto && !varios && (
                         <select
                           className="campo py-1 text-sm"
-                          defaultValue=""
+                          value=""
                           disabled={ocupado}
                           onChange={(e) => {
-                            const app = resultado.naoNoExtrato[Number(e.target.value)]
-                            if (app) escolherPar(l, app)
+                            const [tipo, n] = e.target.value.split(':')
+                            if (tipo === 'varios') setVarios(new Set())
+                            else if (tipo === 'g') escolherPar(l, divididasNoApp[Number(n)] ?? [])
+                            else {
+                              const app = resultado.naoNoExtrato[Number(n)]
+                              if (app) escolherPar(l, [app])
+                            }
                           }}
                         >
                           <option value="" disabled>Escolha o lançamento do app…</option>
                           {resultado.naoNoExtrato.map((a, j) => (
-                            <option key={a.id} value={j}>
+                            <option key={a.id} value={`a:${j}`}>
                               {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total}) · total ${formatarBRL(a.valorCompraCentavos)}` : ''} · final {a.final} · {formatarBRL(a.valorCentavos)}
                             </option>
                           ))}
+                          {divididasNoApp.length > 0 && (
+                            <optgroup label="Compras divididas (vincula todas as partes)">
+                              {divididasNoApp.map((g, j) => (
+                                <option key={g.map((a) => a.id).join()} value={`g:${j}`}>
+                                  {formatarDiaMes(g[0].data)} · {g.map((a) => a.loja ?? 'sem loja').join(' + ')} · {g.length} partes · {formatarBRL(g.reduce((s, a) => s + a.valorCentavos, 0))}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <option value="varios">Escolher vários lançamentos…</option>
                         </select>
+                      )}
+                      {aberto && varios && (
+                        <div className="space-y-2 rounded-lg border border-slate-200 p-2">
+                          <p className="text-xs text-slate-600">Marque os lançamentos do app que juntos formam esta linha do extrato.</p>
+                          <ul className="max-h-64 space-y-1 overflow-y-auto text-sm">
+                            {resultado.naoNoExtrato.map((a) => (
+                              <li key={a.id}>
+                                <label className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={varios.has(a.id)}
+                                    onChange={(e) => {
+                                      const n = new Set(varios)
+                                      if (e.target.checked) n.add(a.id)
+                                      else n.delete(a.id)
+                                      setVarios(n)
+                                    }}
+                                  />
+                                  <span className="min-w-0 flex-1 truncate">
+                                    {formatarDiaMes(a.data)} · {a.loja ?? 'sem loja'} {a.total > 1 ? `(${a.numero}/${a.total})` : ''} · final {a.final}
+                                  </span>
+                                  <span className="shrink-0 tabular-nums">{formatarBRL(a.valorCentavos)}</span>
+                                </label>
+                              </li>
+                            ))}
+                          </ul>
+                          <p className={`text-xs ${somaMarcados === l.valorCentavos ? 'text-emerald-700' : 'text-slate-600'}`}>
+                            {marcados.length} marcado(s) · soma {formatarBRL(somaMarcados)} · extrato {formatarBRL(l.valorCentavos)}
+                            {marcados.length > 0 && somaMarcados === l.valorCentavos && ' ✓'}
+                          </p>
+                          <div className="flex gap-2">
+                            <button className="btn-primario py-1 text-xs" disabled={ocupado || marcados.length === 0} onClick={() => escolherPar(l, marcados)}>
+                              Vincular marcados
+                            </button>
+                            <button className="btn-secundario py-1 text-xs" onClick={() => setVarios(null)}>Voltar à lista</button>
+                          </div>
+                        </div>
                       )}
                     </li>
                   )
@@ -420,7 +596,10 @@ export default function ConferenciaFatura() {
                         <button
                           className="btn-secundario py-1 text-xs"
                           disabled={ocupado || !online || !resultado.naoLancados.length}
-                          onClick={() => setEscolhendo(aberto ? null : { app: a })}
+                          onClick={() => {
+                            setVarios(null)
+                            setEscolhendo(aberto ? null : { app: a })
+                          }}
                         >
                           {aberto ? 'Cancelar vínculo' : 'Vincular a uma linha do extrato'}
                         </button>
@@ -435,11 +614,11 @@ export default function ConferenciaFatura() {
                       {aberto && (
                         <select
                           className="campo py-1 text-sm"
-                          defaultValue=""
+                          value=""
                           disabled={ocupado}
                           onChange={(e) => {
                             const lanc = resultado.naoLancados[Number(e.target.value)]
-                            if (lanc) escolherPar(lanc, a)
+                            if (lanc) escolherPar(lanc, [a])
                           }}
                         >
                           <option value="" disabled>Escolha a linha do extrato…</option>
@@ -461,6 +640,11 @@ export default function ConferenciaFatura() {
       {logQ.data && logQ.data.length > 0 && (
         <details className="cartao text-sm">
           <summary className="cursor-pointer font-semibold">Histórico de processamentos ({logQ.data.length})</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-xs">
+            <span>Apagar processamentos anteriores a</span>
+            <input type="date" className="campo w-auto py-1 text-sm" aria-label="Apagar processamentos anteriores a" value={limparAntes} onChange={(e) => setLimparAntes(e.target.value)} />
+            <button className="btn-secundario py-1 text-xs" disabled={ocupado || !online || !limparAntes} onClick={limparHistorico}>Limpar histórico</button>
+          </div>
           <ul className="mt-2 divide-y divide-slate-100">
             {logQ.data.map((p) => (
               <li key={p.id} className="space-y-0.5 py-1.5 text-xs text-slate-600">

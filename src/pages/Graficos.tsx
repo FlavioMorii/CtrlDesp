@@ -1,6 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { formatarBRL } from '../lib/dinheiro'
 import {
@@ -200,7 +199,6 @@ export default function Graficos() {
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Gráficos</h2>
-        <Link to="/despesas" className="btn-secundario px-3 py-1 text-sm">‹ Despesas</Link>
       </div>
 
       {!online && <p className="text-sm text-slate-500">Os gráficos precisam de internet.</p>}

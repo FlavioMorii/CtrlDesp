@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
+import { ProvedorAlteracoes } from './lib/alteracoes'
 import { pedirArmazenamentoPersistente } from './lib/armazenamento'
 import { useAuth } from './lib/auth'
 import { atualizarCadastros, useCadastros } from './lib/cadastros'
@@ -86,7 +87,13 @@ export default function App() {
 
   return (
     <Routes>
-      <Route element={<Layout erroCadastros={erroCadastros} banco={banco} />}>
+      <Route
+        element={
+          <ProvedorAlteracoes>
+            <Layout erroCadastros={erroCadastros} banco={banco} />
+          </ProvedorAlteracoes>
+        }
+      >
         <Route index element={<Lancar />} />
         <Route path="despesas" element={<Despesas />} />
         <Route path="despesas/:id" element={<EditarDespesa />} />

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { excluirMensagem, useMensagens } from '../lib/mensagens'
-import { dadosDePendente, excluirPendente, formDePendente, guardarPendente, type Pendente } from '../lib/pendentes'
+import { dadosDePendente, excluirPendente, formDePendente, guardarPendente, usePendentes, type Pendente } from '../lib/pendentes'
 import type { SugestaoLancamento } from '../lib/mensagem'
 import DespesaForm from '../components/DespesaForm'
 import { useCadastros } from '../lib/cadastros'
@@ -13,6 +13,8 @@ import { enfileirar, sincronizar, statusItem } from '../lib/sync'
 import type { Conta, FormaPagamento, PayloadDespesa } from '../lib/tipos'
 import { novoUUID } from '../lib/uuid'
 import { mensagemErro } from '../lib/supabase'
+import { aprenderLoja } from '../lib/deParaLojas'
+import { useAlteracoesNaoSalvas } from '../lib/alteracoes'
 
 type Aviso = { tipo: 'ok' | 'offline' | 'erro'; texto: string }
 
@@ -44,13 +46,21 @@ export default function Lancar() {
   const navigate = useNavigate()
   const mensagemRef = useRef<string | null>(null)
   const pendenteRef = useRef<string | null>(null)
+  const sugestaoRef = useRef<SugestaoLancamento | null>(null)
   const mensagens = useMensagens()
+  // Lançamentos guardados como pendentes (incompletos): um aviso leva à lista, no topo de Despesas.
+  const pendentesQ = usePendentes()
+  const qtdPendentes = pendentesQ.data?.length ?? 0
   const qc = useQueryClient()
   formRef.current = form
 
+  // Algo digitado e ainda não salvo: trocar de tela avisa antes.
+  const [sujo, setSujo] = useState(false)
+  useAlteracoesNaoSalvas(sujo)
   const trocarForm = (f: FormDespesa) => {
     criadoEm.current = Date.now()
     alterado.current = false
+    setSujo(false)
     setForm(f)
   }
 
@@ -75,6 +85,7 @@ export default function Lancar() {
       } else {
         const base = novoForm(cad.formas, cad.contas, cad.perfil.responsavel_padrao_id, sug?.formaId ?? undefined, sug?.contaId ?? undefined, sug?.data)
         mensagemRef.current = origem?.mensagemId ?? null
+        sugestaoRef.current = sug ?? null
         // Sugestão do extrato traz a fatura da 1ª parcela: a parcela cai na fatura certa.
         trocarForm(sug ? { ...base, valorTexto: sug.valorTexto, loja: sug.loja, qtdParcelas: sug.parcelas, fatura: sug.primeiraFatura ? { mesFatura: sug.primeiraFatura, confirmada: true } : base.fatura } : base)
       }
@@ -104,6 +115,16 @@ export default function Lancar() {
     for (const payload of payloads) await enfileirar(payload)
     const primeiro = payloads[0]
     lembrarEscolha(primeiro.forma_pagamento_id, primeiro.conta_id)
+    // Veio de uma sugestão (mensagem ou extrato) e a loja foi trocada: aprende o de-para para a próxima vez.
+    // Só o primeiro lançamento salvo vem da sugestão; os seguintes são lançamentos novos.
+    const sug = sugestaoRef.current
+    sugestaoRef.current = null
+    if (sug?.lojaOrigem && primeiro.loja && primeiro.loja.trim() !== sug.loja.trim() && navigator.onLine) {
+      const loja = primeiro.loja
+      void aprenderLoja(sug.lojaOrigem, loja)
+        .then(() => qc.invalidateQueries({ queryKey: ['de-para-lojas'] }))
+        .catch(() => undefined)
+    }
     // Se o lançamento veio de um pendente, ele sai da lista de pendentes.
     if (pendenteRef.current) {
       const id = pendenteRef.current
@@ -141,7 +162,17 @@ export default function Lancar() {
 
   return (
     <div className="mx-auto max-w-xl">
-      <div className="mb-2 flex justify-end">
+      <div className="mb-2 flex flex-wrap justify-end gap-2">
+        {qtdPendentes > 0 && (
+          <Link
+            to="/despesas"
+            state={{ verPendentes: true }}
+            className="chip mr-auto border-amber-400 bg-amber-100 text-sm font-medium text-amber-900 hover:border-amber-600"
+            title="Lançamentos guardados com dados faltando"
+          >
+            ⚠ {qtdPendentes} pendente{qtdPendentes > 1 ? 's' : ''} para completar
+          </Link>
+        )}
         <Link to="/mensagens" className="chip chip-off text-sm">✉ Mensagens a lançar{mensagens.data?.length ? ` (${mensagens.data.length})` : ''}</Link>
       </div>
       {aviso && (
@@ -163,7 +194,10 @@ export default function Lancar() {
         textoSalvar="Salvar"
         onSalvar={salvar}
         autoFoco
-        onAlterado={() => (alterado.current = true)}
+        onAlterado={() => {
+          alterado.current = true
+          setSujo(true)
+        }}
         podeDividirGrupos
         onGuardarPendente={guardarAtual}
       />

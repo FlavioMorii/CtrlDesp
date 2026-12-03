@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useConfirmacao } from '../components/Confirmar'
 import { useCadastros } from '../lib/cadastros'
 import { formatarBRL, parseBRL } from '../lib/dinheiro'
@@ -7,6 +7,8 @@ import { analisarMensagem, sugerirLancamento, type SugestaoLancamento } from '..
 import { atualizarMensagem, excluirMensagem, guardarMensagem, useMensagens } from '../lib/mensagens'
 import { formatarData, hojeISO } from '../lib/parcelas'
 import { mensagemErro } from '../lib/supabase'
+import { useDePara } from '../lib/deParaLojas'
+import { useAlteracoesNaoSalvas } from '../lib/alteracoes'
 
 /** Mensagens a lançar: textos de banco (viram lançamento) ou lembretes para a família. */
 export default function Mensagens() {
@@ -16,15 +18,20 @@ export default function Mensagens() {
   const { confirmar, dialogo } = useConfirmacao()
   const [texto, setTexto] = useState('')
   const [editandoId, setEditandoId] = useState<string | null>(null)
+  // Mensagem colada ou alterada e ainda não guardada.
+  const textoOriginal = editandoId ? ((q.data ?? []).find((m) => m.id === editandoId)?.texto ?? '') : ''
+  useAlteracoesNaoSalvas(texto.trim() !== textoOriginal.trim())
   const [sugestao, setSugestao] = useState<SugestaoLancamento | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
 
+  // Nome da loja como foi lançado antes (aprendido na conferência de fatura e ao lançar).
+  const dePara = useDePara()
   const nomeUsuario = (id: string) => cad.perfis.find((p) => p.id === id)?.nome ?? '?'
 
   function analisar(t: string): SugestaoLancamento | null {
-    const r = sugerirLancamento(t, hojeISO(), cad)
+    const r = sugerirLancamento(t, hojeISO(), cad, dePara.data)
     if ('erro' in r) {
       setErro(r.erro)
       setSugestao(null)
@@ -88,7 +95,6 @@ export default function Mensagens() {
       {dialogo}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Mensagens a lançar</h2>
-        <Link to="/" className="btn-secundario px-3 py-1 text-sm">‹ Lançar</Link>
       </div>
 
       <section className="cartao space-y-3">

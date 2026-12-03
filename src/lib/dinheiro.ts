@@ -66,3 +66,23 @@ export function completarCentavos(texto: string): string {
   if (centavos === null || centavos % 100 !== 0 || texto.includes(',')) return texto
   return centavosParaInput(centavos)
 }
+
+/**
+ * Máscara dos campos de valor: os dígitos entram pela direita, sempre com 2 casas decimais
+ * ("1" → "0,01", "12" → "0,12", "1234" → "12,34"), sem precisar digitar a vírgula.
+ * Texto colado ou preenchido de uma vez ("12,5", "R$ 1.234,56", "150") é lido como valor.
+ * Com permitirNegativo, um "-" em qualquer posição deixa o valor negativo.
+ */
+export function mascararValor(novo: string, anterior: string, permitirNegativo = false): string {
+  const negativo = permitirNegativo && novo.includes('-')
+  const semSinal = novo.replace(/-/g, '')
+  const inseridos = semSinal.length - anterior.replace(/-/g, '').length
+  let centavos: number | null = null
+  if (inseridos > 1) centavos = parseBRL(semSinal)
+  if (centavos === null) {
+    const digitos = semSinal.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13)
+    centavos = digitos === '' ? null : Number(digitos)
+  }
+  if (centavos === null || centavos === 0) return negativo ? '-' : ''
+  return `${negativo ? '-' : ''}${formatarBRL(Math.abs(centavos), false)}`
+}

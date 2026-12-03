@@ -11,6 +11,7 @@ import { formatarData } from '../lib/parcelas'
 import { mensagemErro, supabase } from '../lib/supabase'
 import { enviarDespesa } from '../lib/sync'
 import type { PayloadDespesa } from '../lib/tipos'
+import { useAlteracoesNaoSalvas } from '../lib/alteracoes'
 
 export default function EditarDespesa() {
   const { id } = useParams<{ id: string }>()
@@ -28,6 +29,9 @@ export default function EditarDespesa() {
   }
   const qc = useQueryClient()
   const [erroExcluir, setErroExcluir] = useState<string | null>(null)
+  // Algo foi alterado no formulário e ainda não foi salvo: o Voltar avisa antes de sair.
+  const [sujo, setSujo] = useState(false)
+  useAlteracoesNaoSalvas(sujo)
   const { confirmar, dialogo } = useConfirmacao()
   const q = useQuery({ queryKey: ['despesa', id], queryFn: () => buscarDespesa(id!), enabled: !!id, staleTime: 0 })
 
@@ -65,19 +69,19 @@ export default function EditarDespesa() {
   return (
     <div className="mx-auto max-w-xl space-y-3">
       {dialogo}
-      <div className="flex items-center justify-between">
-        <button className="btn-secundario px-3 py-1" onClick={voltar}>‹ Voltar</button>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h2 className="text-lg font-semibold">Editar despesa</h2>
         <span className="text-xs text-slate-500">
           Lançada por {lancadoPor ?? '?'} em {formatarData(d.despesa.criado_em.slice(0, 10))}
         </span>
       </div>
-      <h2 className="text-lg font-semibold">Editar despesa</h2>
       <DespesaForm
         key={d.despesa.atualizado_em}
         inicial={inicial}
         textoSalvar="Salvar alterações"
         onSalvar={salvar}
         avisoAntesDeSalvar={aviso}
+        onAlterado={() => setSujo(true)}
         desabilitado={online ? null : 'Edição e exclusão exigem conexão com a internet.'}
         rodape={
           <button type="button" className="btn-perigo py-3" onClick={excluir} disabled={!online}>

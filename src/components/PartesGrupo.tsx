@@ -1,8 +1,9 @@
 import { centavosDaParte, type ParteForm } from '../lib/despesa'
-import { centavosParaInput, completarCentavos, formatarBRL } from '../lib/dinheiro'
+import { centavosParaInput, formatarBRL } from '../lib/dinheiro'
 import { novoUUID } from '../lib/uuid'
 import type { Grupo, Responsavel, Subgrupo } from '../lib/tipos'
 import DividirDespesa from './DividirDespesa'
+import CampoValor from './CampoValor'
 
 interface Props {
   totalCentavos: number | null
@@ -82,17 +83,27 @@ export default function PartesGrupo({ totalCentavos, partes, onChange, grupos, s
                   </button>
                 ))}
               </div>
-              <input
-                aria-label={`Valor da parte ${i + 1}`}
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder={p.modo === 'percentual' ? '0' : centavosParaInput(Math.max(saldo, 0)) || '0,00'}
-                className="campo min-w-0 flex-1 text-lg font-semibold"
-                value={p.valorTexto}
-                onFocus={() => preencherSaldo(i)}
-                onChange={(e) => atualizar(i, { valorTexto: e.target.value })}
-                onBlur={() => p.modo === 'valor' && atualizar(i, { valorTexto: completarCentavos(p.valorTexto) })}
-              />
+              {p.modo === 'valor' ? (
+                <CampoValor
+                  aria-label={`Valor da parte ${i + 1}`}
+                  placeholder={centavosParaInput(Math.max(saldo, 0)) || '0,00'}
+                  className="campo min-w-0 flex-1 text-lg font-semibold"
+                  value={p.valorTexto}
+                  onFocus={() => preencherSaldo(i)}
+                  onValor={(valorTexto) => atualizar(i, { valorTexto })}
+                />
+              ) : (
+                <input
+                  aria-label={`Valor da parte ${i + 1}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0"
+                  className="campo min-w-0 flex-1 text-lg font-semibold"
+                  value={p.valorTexto}
+                  onFocus={() => preencherSaldo(i)}
+                  onChange={(e) => atualizar(i, { valorTexto: e.target.value })}
+                />
+              )}
             </div>
             <div className="text-xs text-slate-500">
               {p.modo === 'percentual'

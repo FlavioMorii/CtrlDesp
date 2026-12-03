@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import RecorrentesPendentes from '../components/RecorrentesPendentes'
 import PendentesLista from '../components/PendentesLista'
 import { pendentesDoMes, useRecorrentes } from '../lib/recorrentes'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { useEstadoSessao } from '../lib/estadoSessao'
 import { buscarParcelasDoMes, intervaloDoMes, mesVizinho, valorConsiderado, type FiltroValor, type LinhaParcela, type Visao } from '../lib/consultas'
@@ -37,6 +37,11 @@ export default function Despesas() {
   const cad = useCadastros()
   const online = useOnline()
   const navigate = useNavigate()
+  // Vindo do aviso de pendentes da tela de Lançar: a lista de pendentes fica no topo.
+  const verPendentes = !!(useLocation().state as { verPendentes?: boolean } | null)?.verPendentes
+  useEffect(() => {
+    if (verPendentes) window.scrollTo({ top: 0 })
+  }, [verPendentes])
   const qc = useQueryClient()
   const [erroExclusao, setErroExclusao] = useState<string | null>(null)
   const [exportando, setExportando] = useState(false)

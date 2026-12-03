@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import DespesaForm from '../components/DespesaForm'
 import { useConfirmacao } from '../components/Confirmar'
 import { useCadastros } from '../lib/cadastros'
@@ -13,6 +12,7 @@ import {
 } from '../lib/recorrentes'
 import { mensagemErro } from '../lib/supabase'
 import { novoUUID } from '../lib/uuid'
+import { useAlteracoesNaoSalvas, useEdicaoNaoSalva } from '../lib/alteracoes'
 
 type Edicao = { rec: Recorrente | null; form: FormDespesa }
 
@@ -26,6 +26,11 @@ export default function Recorrentes() {
   const [nome, setNome] = useState('')
   const [tipo, setTipo] = useState<'fixo' | 'variavel'>('fixo')
   const [erro, setErro] = useState<string | null>(null)
+  // Formulário aberto com algo alterado (nome, tipo ou o lançamento modelo) e não salvo.
+  const [formAlterado, setFormAlterado] = useState(false)
+  useEffect(() => setFormAlterado(false), [edicao])
+  useEdicaoNaoSalva(edicao ? { nome, tipo } : null, edicao?.form.id)
+  useAlteracoesNaoSalvas(!!edicao && formAlterado)
   const padrao = cad.perfil?.responsavel_padrao_id ?? null
   const hoje = hojeISO()
   // Ao editar, a tela rola até o formulário (ele fica no alto, e o botão ficava na lista).
@@ -109,7 +114,6 @@ export default function Recorrentes() {
       {dialogo}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Despesas recorrentes</h2>
-        <Link to="/cadastros" className="btn-secundario px-3 py-1 text-sm">‹ Cadastros</Link>
       </div>
       {error && <p className="text-red-700">{mensagemErro(error)}</p>}
       {erro && <p className="text-sm text-red-700">{erro}</p>}
@@ -125,6 +129,7 @@ export default function Recorrentes() {
             inicial={edicao.form}
             textoSalvar={edicao.rec ? 'Salvar alterações' : 'Salvar recorrência'}
             onSalvar={salvar}
+            onAlterado={() => setFormAlterado(true)}
             extras={extras}
           />
         </section>

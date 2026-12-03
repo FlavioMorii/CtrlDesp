@@ -4,7 +4,9 @@ import ExcluirCadastro, { AvisoUsoCadastros, useUsoCadastros } from '../componen
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro, supabase } from '../lib/supabase'
+import { contaDoFinal, lerFinaisExtras } from '../lib/cartoes'
 import { normalizarSigla, TIPOS_FORMA, type Conta, type FormaPagamento, type TipoForma } from '../lib/tipos'
+import { useEdicaoNaoSalva } from '../lib/alteracoes'
 
 interface EdForma {
   id: string | null
@@ -26,6 +28,8 @@ interface EdConta {
   ativa: boolean
   titularId: string
   digitos: string
+  /** Outros finais do mesmo cartão, separados por vírgula. */
+  extras: string
 }
 
 /** Cadastro de formas de pagamento, cada uma com suas contas (cadastro filho). */
@@ -35,6 +39,8 @@ export default function FormasPagamento() {
   const [aberta, setAberta] = useState<string | null>(null)
   const [edForma, setEdForma] = useState<EdForma | null>(null)
   const [edConta, setEdConta] = useState<EdConta | null>(null)
+  useEdicaoNaoSalva(edForma, edForma?.id ?? 'nova')
+  useEdicaoNaoSalva(edConta, edConta?.id ?? `nova:${edConta?.formaId}`)
   const [erro, setErro] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const { uso, carregado, erro: erroUso } = useUsoCadastros()
@@ -108,7 +114,7 @@ export default function FormasPagamento() {
   function novaConta(formaId: string) {
     setEdForma(null)
     setErro(null)
-    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true, titularId: '', digitos: '' })
+    setEdConta({ id: null, formaId, nome: '', sigla: '', dia_fechamento: '', dia_vencimento: '', margem_alerta_dias: '3', ativa: true, titularId: '', digitos: '', extras: '' })
   }
 
   function editarConta(c: Conta) {
@@ -118,6 +124,7 @@ export default function FormasPagamento() {
       id: c.id, formaId: c.forma_pagamento_id, nome: c.nome, sigla: c.sigla ?? '', ativa: c.ativa,
       dia_fechamento: c.dia_fechamento?.toString() ?? '', dia_vencimento: c.dia_vencimento?.toString() ?? '',
       margem_alerta_dias: String(c.margem_alerta_dias), titularId: c.titular_id ?? '', digitos: c.ultimos_digitos ?? '',
+      extras: (c.finais_extras ?? []).join(', '),
     })
   }
 
@@ -138,8 +145,15 @@ export default function FormasPagamento() {
     if (credito && !adicional && !(Number.isInteger(margem) && margem >= 0 && margem <= 15)) return setErro('Margem de alerta deve ser de 0 a 15 dias.')
     const digitos = edConta.digitos.trim()
     if (digitos && !/^\d{4}$/.test(digitos)) return setErro('Os últimos dígitos do cartão devem ter exatamente 4 números.')
+    const extras = lerFinaisExtras(edConta.extras)
+    if (credito && extras === null) return setErro('Cada um dos outros finais deve ter exatamente 4 números (separe com vírgula).')
+    const outroDono = credito
+      ? (extras ?? []).map((f) => ({ f, c: contaDoFinal(cad.contas.filter((x) => x.id !== edConta.id), f) })).find((x) => x.c)
+      : undefined
+    if (outroDono) return setErro(`O final ${outroDono.f} já é do cartão ${outroDono.c!.nome}.`)
     const dados = {
       ultimos_digitos: credito && digitos ? digitos : null,
+      finais_extras: credito ? (extras ?? []).filter((f) => f !== digitos) : [],
       nome: edConta.nome.trim(),
       sigla: normalizarSigla(edConta.sigla),
       forma_pagamento_id: edConta.formaId,
@@ -255,6 +269,15 @@ export default function FormasPagamento() {
             <label className="rotulo" htmlFor="digitos">Últimos 4 dígitos do cartão (opcional)</label>
             <input id="digitos" className="campo" inputMode="numeric" maxLength={4} placeholder="1234" value={ed.digitos} onChange={(e) => setC({ digitos: e.target.value.replace(/\D/g, '') })} />
             <p className="mt-1 text-xs text-slate-500">Ajuda a reconhecer o cartão nas mensagens do banco.</p>
+          </div>
+        )}
+        {credito && (
+          <div>
+            <label className="rotulo" htmlFor="extras">Outros finais deste cartão (opcional)</label>
+            <input id="extras" className="campo" inputMode="numeric" placeholder="ex.: 5678, 9012" value={ed.extras} onChange={(e) => setC({ extras: e.target.value.replace(/[^\d,; ]/g, '') })} />
+            <p className="mt-1 text-xs text-slate-500">
+              Cartão reemitido com outro número ou cartão virtual: a conferência de fatura e as mensagens tratam esses finais como sendo deste cartão.
+            </p>
           </div>
         )}
         {credito && (

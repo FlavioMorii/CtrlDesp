@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { useConfirmacao } from '../components/Confirmar'
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro, supabase } from '../lib/supabase'
+import { useAlteracoesNaoSalvas } from '../lib/alteracoes'
 
 /** Eventos para agrupar lançamentos (ex.: "Viagem Floripa", "Pedágios da viagem"). */
 export default function Eventos() {
@@ -16,6 +16,9 @@ export default function Eventos() {
   const [editandoId, setEditandoId] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  // Nome digitado (novo evento) ou alterado (renomear) e não salvo.
+  const nomeOriginal = editandoId ? (cad.eventos.find((e) => e.id === editandoId)?.nome ?? '') : ''
+  useAlteracoesNaoSalvas(nome.trim() !== nomeOriginal.trim())
 
   // Quantos lançamentos usam cada evento (define se pode ser excluído).
   const uso = useQuery({
@@ -74,7 +77,6 @@ export default function Eventos() {
       {dialogo}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Eventos</h2>
-        <Link to="/cadastros" className="btn-secundario px-3 py-1 text-sm">‹ Cadastros</Link>
       </div>
       <p className="text-sm text-slate-600">
         Um evento agrupa lançamentos de uma viagem ou de uma situação, como pedágios e estacionamentos. Você escolhe o evento em cada lançamento.

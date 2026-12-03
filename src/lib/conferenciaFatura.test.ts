@@ -135,8 +135,8 @@ describe('parcela em fatura vizinha e vencimento do cadastro', () => {
   it('avisa quando o vencimento do arquivo difere do cadastro do cartão', () => {
     const cartoes = [{ final: '1111', valorCentavos: null, vencimento: '2027-01-04' }, { final: '2222', valorCentavos: null, vencimento: '2027-01-10' }]
     const contas = [
-      { nome: 'Visa', ultimos_digitos: '1111', dia_vencimento: 12 },
-      { nome: 'Master', ultimos_digitos: '2222', dia_vencimento: 10 },
+      { id: 'v', nome: 'Visa', ultimos_digitos: '1111', dia_vencimento: 12 },
+      { id: 'm', nome: 'Master', ultimos_digitos: '2222', dia_vencimento: 10 },
     ]
     const avisos = alertasVencimento(cartoes, contas)
     expect(avisos).toHaveLength(1)

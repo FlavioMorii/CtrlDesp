@@ -1,6 +1,8 @@
 // Leitura local de mensagens de bancos (SMS/WhatsApp). Só expressões regulares: nada sai do aparelho.
 import { centavosParaInput, parseBRL } from './dinheiro'
 import { parseISO, toISO, type DataISO } from './parcelas'
+import { contaDoFinal } from './cartoes'
+import { lojaDoDePara, type DePara } from './deParaLojas'
 
 export type FormaPalavra = 'pix' | 'credito' | 'debito' | 'boleto' | 'dinheiro'
 
@@ -81,7 +83,7 @@ export function analisarMensagem(texto: string, hoje: DataISO): AnaliseMensagem 
 
 export interface CadastrosMensagem {
   formas: { id: string; nome: string; tipo: string }[]
-  contas: { id: string; nome: string; forma_pagamento_id: string; ultimos_digitos?: string | null }[]
+  contas: { id: string; nome: string; forma_pagamento_id: string; ultimos_digitos?: string | null; finais_extras?: string[] | null }[]
 }
 
 export interface SugestaoLancamento {
@@ -96,16 +98,18 @@ export interface SugestaoLancamento {
   parcelas: number
   /** Avisos para o usuário conferir (ex.: cartão não encontrado). */
   avisos: string[]
+  /** Texto da loja como veio do banco, antes do de-para (para aprender quando o usuário trocar o nome). */
+  lojaOrigem?: string | null
 }
 
 /** Transforma a leitura em sugestão de lançamento, casando cartão e forma com os cadastros. */
-export function sugerirLancamento(texto: string, hoje: DataISO, cad: CadastrosMensagem): SugestaoLancamento | { erro: string } {
+export function sugerirLancamento(texto: string, hoje: DataISO, cad: CadastrosMensagem, dePara?: DePara): SugestaoLancamento | { erro: string } {
   const a = analisarMensagem(texto, hoje)
   if (a.ehSaldo) return { erro: 'Parece uma mensagem de saldo, não de compra.' }
   if (a.valorCentavos === null) return { erro: 'Não encontrei um valor (R$) na mensagem.' }
 
   const avisos: string[] = []
-  let conta = a.ultimosDigitos ? cad.contas.find((c) => c.ultimos_digitos === a.ultimosDigitos) : undefined
+  const conta = contaDoFinal(cad.contas, a.ultimosDigitos)
   if (a.ultimosDigitos && !conta) avisos.push(`Nenhum cartão cadastrado com os últimos dígitos ${a.ultimosDigitos}. Escolha a forma e o cartão.`)
 
   let formaId: string | null = conta?.forma_pagamento_id ?? null
@@ -120,7 +124,8 @@ export function sugerirLancamento(texto: string, hoje: DataISO, cad: CadastrosMe
   return {
     valorTexto: centavosParaInput(a.valorCentavos),
     data: a.data ?? hoje,
-    loja: a.loja ?? '',
+    loja: lojaDoDePara(dePara, a.loja) ?? a.loja ?? '',
+    lojaOrigem: a.loja,
     formaId,
     contaId: conta?.id ?? null,
     parcelas: a.parcelas ?? 1,

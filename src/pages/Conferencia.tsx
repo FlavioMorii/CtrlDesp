@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { conferir, consumoDaConta, salvarConferencia, transferenciasNoPeriodo, ultimaConferencia } from '../lib/conferencia'
 import { formatarBRL, parseBRL, centavosParaInput } from '../lib/dinheiro'
 import { formatarData, hojeISO, type DataISO } from '../lib/parcelas'
 import { useOnline } from '../lib/online'
 import { mensagemErro } from '../lib/supabase'
+import CampoValor from '../components/CampoValor'
+import { useAlteracoesNaoSalvas } from '../lib/alteracoes'
 
 /** Conferência do saldo da tag (ou de qualquer conta) contra o extrato. */
 export default function Conferencia() {
@@ -18,6 +19,7 @@ export default function Conferencia() {
   const contaId = contaEscolhida ?? contas.find((c) => /tag/i.test(c.nome))?.id ?? contas[0]?.id ?? null
   const [data, setData] = useState<DataISO>(hojeISO())
   const [saldoTexto, setSaldoTexto] = useState('')
+  useAlteracoesNaoSalvas(saldoTexto !== '')
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
@@ -70,7 +72,6 @@ export default function Conferencia() {
     <div className="mx-auto max-w-xl space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Conferência de saldo</h2>
-        <Link to="/cadastros" className="btn-secundario px-3 py-1 text-sm">‹ Cadastros</Link>
       </div>
       <p className="text-sm text-slate-600">
         Informe o saldo do extrato da tag. O app compara com o saldo esperado (saldo anterior − pedágios e estacionamentos lançados) e mostra o que falta lançar.
@@ -106,7 +107,7 @@ export default function Conferencia() {
             </div>
             <div>
               <label className="rotulo" htmlFor="saldo-conf">Saldo do extrato</label>
-              <input id="saldo-conf" className="campo tabular-nums" inputMode="decimal" placeholder="0,00" value={saldoTexto} onChange={(e) => setSaldoTexto(e.target.value)} />
+              <CampoValor id="saldo-conf" className="campo tabular-nums" placeholder="0,00" permitirNegativo value={saldoTexto} onValor={setSaldoTexto} />
             </div>
           </div>
 

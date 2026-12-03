@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { buscarHistorico, LIMITE_BUSCA } from '../lib/consultas'
 import { normalizarTexto } from '../lib/busca'
@@ -51,7 +51,6 @@ export default function Buscar() {
     <div className="mx-auto max-w-xl space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Buscar no histórico</h2>
-        <Link to="/despesas" className="btn-secundario px-3 py-1 text-sm">‹ Despesas</Link>
       </div>
 
       <form onSubmit={pesquisar} className="cartao space-y-3">

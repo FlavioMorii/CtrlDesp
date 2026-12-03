@@ -6,6 +6,8 @@ import { formatarData, hojeISO, parseISO, rotuloMesFatura, somarMeses, toISO, ty
 import { atualizarPlano, buscarPlanos, criarPlano, excluirPlano, montarAcompanhamento, type PlanoRecebimento, type SituacaoParcela } from '../lib/planosRecebimento'
 import type { RecebimentoRegistro } from '../lib/recebimentos'
 import { mensagemErro } from '../lib/supabase'
+import CampoValor from './CampoValor'
+import { useEdicaoNaoSalva } from '../lib/alteracoes'
 
 interface Props {
   respId: string
@@ -50,6 +52,7 @@ export default function AcompanhamentoTerceiro({ respId, nome, saldoAberto, paga
   const [descricao, setDescricao] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  useEdicaoNaoSalva(editando ? { total, parcelas, primeira, descricao } : null, plano?.id)
 
   // Abre o formulário de manutenção com os dados atuais do plano.
   function editar(p: PlanoRecebimento) {
@@ -112,7 +115,7 @@ export default function AcompanhamentoTerceiro({ respId, nome, saldoAberto, paga
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-slate-600">
           Total
-          <input className="campo block w-28 py-1 text-sm" inputMode="decimal" value={total ?? centavosParaInput(saldoAberto)} onChange={(e) => setTotal(e.target.value)} />
+          <CampoValor className="campo block w-28 py-1 text-sm" value={total ?? centavosParaInput(saldoAberto)} onValor={setTotal} />
         </label>
         <label className="text-xs text-slate-600">
           Parcelas
@@ -148,10 +151,12 @@ export default function AcompanhamentoTerceiro({ respId, nome, saldoAberto, paga
   if (!plano) {
     return (
       <details className="rounded-lg border border-slate-100 p-2 text-sm">
-        <summary className="cursor-pointer text-slate-600">Acompanhar pagamento combinado (plano)</summary>
+        <summary className="cursor-pointer text-slate-600">Combinou pagar de outro jeito? Criar plano de pagamento</summary>
         <div className="mt-2 space-y-2">
           <p className="text-xs text-slate-500">
-            Cria um cronograma de parcelas do que {nome} combinou pagar. Os recebimentos registrados são aplicados a ele em ordem de data.
+            Sem plano, {nome} paga conforme as parcelas de cada lançamento (fatura do cartão ou data da forma de pagamento), como na lista acima.
+            Crie um plano quando o combinado for diferente: as parcelas do plano passam a aparecer a cada mês no lugar das parcelas dos lançamentos,
+            e os recebimentos registrados são aplicados a ele em ordem de data.
           </p>
           {formulario}
         </div>

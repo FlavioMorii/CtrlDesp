@@ -4,6 +4,7 @@ import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { useOnline } from '../lib/online'
 import { mensagemErro, supabase } from '../lib/supabase'
 import type { Responsavel, TipoResponsavel } from '../lib/tipos'
+import { useEdicaoNaoSalva } from '../lib/alteracoes'
 
 interface Edicao {
   id: string | null
@@ -16,6 +17,7 @@ export default function Responsaveis() {
   const cad = useCadastros()
   const online = useOnline()
   const [ed, setEd] = useState<Edicao | null>(null)
+  useEdicaoNaoSalva(ed, (ed as { id?: string | null } | null)?.id ?? 'novo')
   const [erro, setErro] = useState<string | null>(null)
   const { uso, carregado, erro: erroUso } = useUsoCadastros()
 
