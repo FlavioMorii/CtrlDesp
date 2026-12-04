@@ -10,7 +10,11 @@ import {
   registrarSituacaoParcelas,
   buscarIgnorados,
   buscarLancamentosApp,
+  buscarRecusas,
   buscarVinculos,
+  desfazerRecusa,
+  recusarPar,
+  type RecusaSalva,
   chaveDoExtrato,
   compararFatura,
   comprasDivididas,
@@ -84,6 +88,8 @@ export default function ConferenciaFatura() {
   const [resultado, setResultado] = useState<ResultadoFatura | null>(null)
   // Vínculos salvos (feitos à mão nesta ou em conferências anteriores).
   const [vinculos, setVinculos] = useState<VinculoSalvo[]>([])
+  // Pares automáticos que a pessoa desfez: não casam de novo.
+  const [recusas, setRecusas] = useState<RecusaSalva[]>([])
   // Linhas do extrato que a conferência desconsidera (pagamentos não lançados, estornos de teste).
   const [ignorados, setIgnorados] = useState<IgnoradoSalvo[]>([])
   const [escolhendo, setEscolhendo] = useState<{ lanc?: LancamentoFatura; app?: LancamentoApp } | null>(null)
@@ -159,10 +165,11 @@ export default function ConferenciaFatura() {
       const finaisCsv = new Set([...fatura.cartoes.map((c) => c.final), ...fatura.lancamentos.map((l) => l.final)])
       const contas = fc.cartoes.filter((c) => finaisDaConta(c).some((f) => finaisCsv.has(f))).map((c) => ({ id: c.id, final: fc.principal(c) }))
       const mesApp = fatura.mesVencimento ?? fatura.mesFatura!
-      const [lancApp, salvos, ign] = await Promise.all([buscarLancamentosApp(mesApp, contas), buscarVinculos(), buscarIgnorados()])
+      const [lancApp, salvos, ign, rec] = await Promise.all([buscarLancamentosApp(mesApp, contas), buscarVinculos(), buscarIgnorados(), buscarRecusas()])
       setVinculos(salvos)
       setIgnorados(ign)
-      const r = compararFatura(fatura, lancApp, fc.todos, salvos, new Set(ign.map((i) => i.chave_extrato)), fc.canon)
+      setRecusas(rec)
+      const r = compararFatura(fatura, lancApp, fc.todos, salvos, new Set(ign.map((i) => i.chave_extrato)), fc.canon, rec)
       setResultado(r)
       // Situação de cada parcela (conferida ou não), mostrada na listagem de despesas.
       try {
@@ -469,6 +476,11 @@ export default function ConferenciaFatura() {
                     <span className="block text-slate-500">
                       ↔ {apps.map((a) => `${formatarDiaMes(a.data)} ${rotuloApp(a)}`).join(' + ')}
                       {vinculo && <span className="ml-1 text-marca-800">(vínculo salvo)</span>}
+                      {!vinculo && (
+                        <button className="ml-2 underline text-red-700" disabled={ocupado || !online} onClick={() => executar(() => recusarPar(l, apps))}>
+                          não é este par: desfazer
+                        </button>
+                      )}
                       {apps.length === 1 && (
                         <button
                           className="ml-2 underline"
@@ -479,6 +491,23 @@ export default function ConferenciaFatura() {
                         </button>
                       )}
                     </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {recusas.length > 0 && (
+            <details className="cartao text-sm">
+              <summary className="cursor-pointer font-semibold">Pares desfeitos ({recusas.length})</summary>
+              <p className="mt-1 text-xs text-slate-500">Estes pares automáticos foram desfeitos e não casam de novo. Vincule a linha à parcela certa, ou remova a recusa.</p>
+              <ul className="mt-2 divide-y divide-slate-100">
+                {recusas.map((r) => (
+                  <li key={r.id} className="flex items-start justify-between gap-2 py-1.5">
+                    <span className="min-w-0 text-xs text-slate-600">{r.resumo}</span>
+                    <button className="btn-secundario shrink-0 py-0.5 text-xs" disabled={ocupado || !online} onClick={() => executar(() => desfazerRecusa(r.id))}>
+                      Remover recusa
+                    </button>
                   </li>
                 ))}
               </ul>

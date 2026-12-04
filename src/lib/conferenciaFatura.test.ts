@@ -189,3 +189,39 @@ describe('fatura fechada, parcelas com o mesmo valor e linhas ignoradas', () => 
     expect(r.somaExtratoCentavos).toBe(55758)
   })
 })
+
+describe('pares automáticos desfeitos (recusas)', () => {
+  // Duas compras de mesmo valor no mesmo cartão: o automático pode trocar uma pela outra.
+  const DUAS = [
+    ';Fatura Aberta - Janeiro/2027;;;;;;;;',
+    ';Data;Lançamento;Parcelamento;Valor;;Titularidade;Nome;Tipo do cartão;Número do cartão',
+    ';10/12/2026;Padaria;;R$ 40,00;;Titular;Fulano;Físico;****1111',
+    ';11/12/2026;Posto;;R$ 40,00;;Titular;Fulano;Físico;****1111',
+  ].join('\n')
+
+  it('sem recusa, o primeiro par automático vale; com a recusa, a linha casa com a outra parcela', () => {
+    const f = lerFaturaCsv(DUAS)
+    const a1 = app({ id: 'a1', despesaId: 'd1', final: '1111', valorCentavos: 4000, data: '2026-12-10' })
+    const a2 = app({ id: 'a2', despesaId: 'd2', final: '1111', valorCentavos: 4000, data: '2026-12-11' })
+    const padaria = f.lancamentos[0]
+    const sem = compararFatura(f, [a1, a2], new Set(['1111']))
+    expect(sem.pares.find((p) => p.linha === padaria)?.apps.map((x) => x.id)).toEqual(['a1'])
+
+    const recusa = { id: 'r1', chave_extrato: chaveDoExtrato(padaria), despesa_id: 'd1', numero: 1, resumo: '' }
+    const com = compararFatura(f, [a1, a2], new Set(['1111']), [], new Set(), undefined, [recusa])
+    expect(com.pares.find((p) => p.linha === padaria)?.apps.map((x) => x.id)).toEqual(['a2'])
+    // A parcela a1 sobra e casa com a linha do Posto (mesmo valor).
+    expect(com.pares.find((p) => p.linha === f.lancamentos[1])?.apps.map((x) => x.id)).toEqual(['a1'])
+    expect(com.naoNoExtrato).toEqual([])
+    expect(com.naoLancados).toEqual([])
+  })
+
+  it('o par recusado não reaparece como sugestão', () => {
+    const f = lerFaturaCsv(DUAS)
+    const a1 = app({ id: 'a1', despesaId: 'd1', final: '1111', valorCentavos: 9999, data: '2026-12-10' })
+    const padaria = f.lancamentos[0]
+    const recusa = { id: 'r1', chave_extrato: chaveDoExtrato(padaria), despesa_id: 'd1', numero: 1, resumo: '' }
+    const r = compararFatura(f, [a1], new Set(['1111']), [], new Set(), undefined, [recusa])
+    expect(r.sugestoes.some((s) => s.app.id === 'a1' && s.linha === padaria)).toBe(false)
+  })
+})

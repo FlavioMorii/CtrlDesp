@@ -109,7 +109,11 @@ export function compararFatura(
   vinculos: VinculoSalvo[] = [],
   ignoradas: Set<string> = new Set(),
   canon: FinalCanonico = semTroca,
+  recusas: RecusaSalva[] = [],
 ): ResultadoFatura {
+  // Par que a pessoa desfez: o automático não volta a casar essa linha com essa parcela.
+  const recusada = (l: LancamentoFatura, a: LancamentoApp) =>
+    recusas.some((r) => r.chave_extrato === chaveDoExtrato(l) && r.despesa_id === a.despesaId && r.numero === a.numero)
   // O app lança a parcela no mês do vencimento da fatura.
   const mes = fatura.mesVencimento ?? fatura.mesFatura
   // Linhas ignoradas (pagamentos, estornos, testes) não entram na conferência.
@@ -153,7 +157,7 @@ export function compararFatura(
   const pendentes: LancamentoFatura[] = []
   for (const l of linhas) {
     const { numero, total } = numeroDo(l)
-    const i = restantes.findIndex((a) => a.final === canon(l.final) && a.valorCentavos === l.valorCentavos && a.numero === numero && a.total === total)
+    const i = restantes.findIndex((a) => a.final === canon(l.final) && a.valorCentavos === l.valorCentavos && a.numero === numero && a.total === total && !recusada(l, a))
     if (i >= 0) {
       const [a] = restantes.splice(i, 1)
       appsConferidos.push(a)
@@ -171,7 +175,7 @@ export function compararFatura(
   for (const l of pendentes) {
     naoLancados.push(l)
     const { numero, total } = numeroDo(l)
-    const candidatas = restantes.filter((a) => a.final === canon(l.final) && a.numero === numero && a.total === total && !usadasEmDivisao.has(a.id))
+    const candidatas = restantes.filter((a) => a.final === canon(l.final) && a.numero === numero && a.total === total && !usadasEmDivisao.has(a.id) && !recusada(l, a))
     const mesmaData = candidatas.filter((a) => a.data === l.data)
     if (mesmaData.length >= 2 && mesmaData.reduce((s, a) => s + a.valorCentavos, 0) === l.valorCentavos) {
       sugestoesDivididas.push({ linha: l, apps: mesmaData })
@@ -273,6 +277,38 @@ export async function salvarVinculo(v: { chave: string; apps: LancamentoApp[]; d
   const { error } = await supabase.from('conferencias_vinculos').insert(
     v.apps.map((a) => ({ chave_extrato: v.chave, despesa_id: a.despesaId, numero: a.numero, divergente: v.divergente, resumo: v.resumo })),
   )
+  if (error) throw error
+}
+
+/** Par automático que a pessoa desfez (não é para casar de novo). */
+export interface RecusaSalva {
+  id: string
+  chave_extrato: string
+  despesa_id: string
+  numero: number
+  resumo: string
+}
+
+export async function buscarRecusas(): Promise<RecusaSalva[]> {
+  const { data, error } = await supabase.from('conferencias_recusas').select('id, chave_extrato, despesa_id, numero, resumo').order('criado_em', { ascending: false })
+  if (error) throw error
+  return (data ?? []) as RecusaSalva[]
+}
+
+/** Recusa o par automático: a linha volta a ficar sem par, e a parcela volta para a lista de lançamentos sem extrato. */
+export async function recusarPar(l: LancamentoFatura, apps: LancamentoApp[]): Promise<void> {
+  const linhas = apps.map((a) => ({
+    chave_extrato: chaveDoExtrato(l),
+    despesa_id: a.despesaId,
+    numero: a.numero,
+    resumo: resumoDoVinculo(l, a),
+  }))
+  const { error } = await supabase.from('conferencias_recusas').insert(linhas)
+  if (error) throw error
+}
+
+export async function desfazerRecusa(id: string): Promise<void> {
+  const { error } = await supabase.from('conferencias_recusas').delete().eq('id', id)
   if (error) throw error
 }
 
