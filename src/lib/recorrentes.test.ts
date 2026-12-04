@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dataDaOcorrencia, pendentesDoMes, ultimoValorConfirmado, type MesResolvido, type Recorrente } from './recorrentes'
+import { dataDaOcorrencia, pendentesDoMes, ultimoValorConfirmado, valorDoMes, type MesResolvido, type Recorrente } from './recorrentes'
 
 const base = (extra: Partial<Recorrente> = {}): Recorrente => ({
   id: 'r1', nome: 'Netflix', tipo: 'fixo', valor_centavos: 4590, dia_do_mes: 10, inicio: '2026-01-01', fim: null, ativo: true,
@@ -54,5 +54,22 @@ describe('payloadDeOcorrencia: data ajustada', () => {
     const r = payloadDeOcorrencia(base(), '2026-03-01', 4590, 'eu', { formas: [], contas: [] }, '2026-04-15')
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.erro).toContain('mês que está sendo confirmado')
+  })
+})
+
+describe('valorDoMes (ajuste do mês sem confirmar)', () => {
+  const fixa = { id: 'luz', nome: 'Energia', tipo: 'fixo', valor_centavos: 25000, ativo: true } as unknown as Recorrente
+  const variavel = { id: 'gas', nome: 'Gás', tipo: 'variavel', valor_centavos: 9000, ativo: true } as unknown as Recorrente
+
+  it('sem ajuste, fixa vale o cadastro e variável vale o último confirmado', () => {
+    expect(valorDoMes(fixa, '2027-01-01', [], [])).toBe(25000)
+    const confirmado = [{ recorrente_id: 'gas', mes: '2026-11-01', status: 'confirmada', despesa_id: 'x', valor_centavos: 11000 }] as unknown as MesResolvido[]
+    expect(valorDoMes(variavel, '2027-01-01', [], confirmado)).toBe(11000)
+  })
+
+  it('o ajuste do mês vale só para aquele mês', () => {
+    const ajustes = [{ recorrente_id: 'luz', mes: '2027-01-01', valor_centavos: 31000 }]
+    expect(valorDoMes(fixa, '2027-01-01', ajustes, [])).toBe(31000)
+    expect(valorDoMes(fixa, '2027-02-01', ajustes, [])).toBe(25000)
   })
 })

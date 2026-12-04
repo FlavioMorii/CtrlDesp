@@ -7,6 +7,7 @@ import { useCadastros } from '../lib/cadastros'
 import { buscarDespesa, despesaParaPayload } from '../lib/consultas'
 import { payloadParaForm } from '../lib/despesa'
 import { useOnline } from '../lib/online'
+import { formatarBRL } from '../lib/dinheiro'
 import { formatarData } from '../lib/parcelas'
 import { mensagemErro, supabase } from '../lib/supabase'
 import { enviarDespesa } from '../lib/sync'
@@ -34,6 +35,17 @@ export default function EditarDespesa() {
   useAlteracoesNaoSalvas(sujo)
   const { confirmar, dialogo } = useConfirmacao()
   const q = useQuery({ queryKey: ['despesa', id], queryFn: () => buscarDespesa(id!), enabled: !!id, staleTime: 0 })
+  // Compra paga em mais de uma forma (ex.: cartão + cashback): as partes são despesas separadas.
+  const compraId = q.data?.despesa.compra_id ?? null
+  const partesCompra = useQuery({
+    queryKey: ['compra-partes', compraId],
+    enabled: !!compraId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('despesas').select('id, valor_centavos, forma_pagamento_id').eq('compra_id', compraId!)
+      if (error) throw error
+      return (data ?? []) as { id: string; valor_centavos: number; forma_pagamento_id: string }[]
+    },
+  })
 
   if (q.isLoading || !cad.perfil) return <p className="text-slate-500">Carregando…</p>
   if (q.error) return <p className="text-red-700">{mensagemErro(q.error)}</p>
@@ -75,6 +87,22 @@ export default function EditarDespesa() {
           Lançada por {lancadoPor ?? '?'} em {formatarData(d.despesa.criado_em.slice(0, 10))}
         </span>
       </div>
+      {partesCompra.data && partesCompra.data.length > 1 && (
+        <div className="rounded-lg bg-marca-50 p-3 text-sm">
+          <div className="font-medium">
+            Compra paga em partes: total {formatarBRL(partesCompra.data.reduce((s, p) => s + Number(p.valor_centavos), 0))}
+          </div>
+          <ul className="mt-1 space-y-0.5 text-xs text-slate-700">
+            {partesCompra.data.map((p) => (
+              <li key={p.id}>
+                {p.id === d.despesa.id ? 'Esta despesa' : cad.formas.find((f) => f.id === p.forma_pagamento_id)?.nome ?? 'Outra forma'}: {formatarBRL(Number(p.valor_centavos))}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-slate-500">Esta tela altera só esta parte. Para mudar o total, ajuste cada parte separadamente.</p>
+        </div>
+      )}
+
       <DespesaForm
         key={d.despesa.atualizado_em}
         inicial={inicial}

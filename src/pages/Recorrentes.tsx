@@ -33,6 +33,12 @@ export default function Recorrentes() {
   useAlteracoesNaoSalvas(!!edicao && formAlterado)
   const padrao = cad.perfil?.responsavel_padrao_id ?? null
   const hoje = hojeISO()
+  // Totais das recorrentes ativas e vigentes: fixas (valor fixo do mês) e variáveis (referência).
+  const vigentes = (data?.recorrentes ?? []).filter((r) => r.ativo && !(r.fim !== null && r.fim < mesDe(hoje)))
+  const fixasVigentes = vigentes.filter((r) => r.tipo === 'fixo')
+  const variaveisVigentes = vigentes.filter((r) => r.tipo === 'variavel')
+  const totalFixo = fixasVigentes.reduce((s, r) => s + r.valor_centavos, 0)
+  const totalVariaveis = variaveisVigentes.reduce((s, r) => s + r.valor_centavos, 0)
   // Ao editar, a tela rola até o formulário (ele fica no alto, e o botão ficava na lista).
   const formRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -117,6 +123,22 @@ export default function Recorrentes() {
       </div>
       {error && <p className="text-red-700">{mensagemErro(error)}</p>}
       {erro && <p className="text-sm text-red-700">{erro}</p>}
+
+      {vigentes.length > 0 && (
+        <div className="cartao space-y-1 text-sm">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-600">Fixas por mês ({fixasVigentes.length})</span>
+            <span className="font-semibold tabular-nums">{formatarBRL(totalFixo)}</span>
+          </div>
+          {variaveisVigentes.length > 0 && (
+            <div className="flex justify-between gap-2 text-xs text-slate-500">
+              <span>Variáveis, pela referência ({variaveisVigentes.length})</span>
+              <span className="tabular-nums">{formatarBRL(totalVariaveis)}</span>
+            </div>
+          )}
+          <p className="text-xs text-slate-500">Considera só as recorrências ativas e não encerradas.</p>
+        </div>
+      )}
 
       {edicao ? (
         <section ref={formRef} className="cartao space-y-3">

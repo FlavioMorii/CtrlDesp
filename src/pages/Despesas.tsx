@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import RecorrentesPendentes from '../components/RecorrentesPendentes'
 import PendentesLista from '../components/PendentesLista'
-import { pendentesDoMes, useRecorrentes } from '../lib/recorrentes'
+import { pendentesDoMes, useRecorrentes, valorDoMes } from '../lib/recorrentes'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCadastros } from '../lib/cadastros'
 import { useEstadoSessao } from '../lib/estadoSessao'
@@ -275,6 +275,11 @@ export default function Despesas() {
   const set = (p: Partial<Filtros>) => setFiltros((f) => ({ ...f, ...p }))
 
   const pendentesRec = pendentesDoMes(recorrentes.data?.recorrentes ?? [], recorrentes.data?.resolvidos ?? [], mes)
+  // Previsto do mês: as recorrentes ainda não confirmadas, com o valor ajustado do mês (ou o do cadastro).
+  const previstoRec = pendentesRec.reduce(
+    (s, r) => s + valorDoMes(r, mes, recorrentes.data?.ajustes ?? [], recorrentes.data?.resolvidos ?? []),
+    0,
+  )
   return (
     <div className="space-y-3">
       {dialogo}
@@ -296,6 +301,11 @@ export default function Despesas() {
           <span className="capitalize">{rotuloMesLongo(mes)}</span>
         </div>
         <div className="mt-0.5 text-2xl font-bold tabular-nums">{formatarBRL(total)}</div>
+        {filtrosAtivos === 0 && previstoRec > 0 && (
+          <div className="mt-0.5 text-xs opacity-90">
+            Previsto com {pendentesRec.length} recorrente(s) ainda não confirmada(s): {formatarBRL(total + previstoRec)}
+          </div>
+        )}
         {filtros.responsavelId && <div className="mt-1 text-xs opacity-90">Responsável: {nomeResp(filtros.responsavelId)}</div>}
       </div>
 
@@ -402,6 +412,7 @@ export default function Despesas() {
           hoje={hojeISO()}
           pendentes={pendentesRec}
           resolvidos={recorrentes.data?.resolvidos ?? []}
+          ajustes={recorrentes.data?.ajustes ?? []}
           ctx={{ formas: cad.formas, contas: cad.contas }}
           padraoId={cad.perfil?.responsavel_padrao_id ?? null}
           online={online}

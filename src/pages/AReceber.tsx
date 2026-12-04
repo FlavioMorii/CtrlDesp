@@ -346,7 +346,7 @@ export default function AReceber() {
             {aberto && saldo(todos) > 0 && (
               <div className="space-y-2 rounded-lg bg-marca-50 p-2 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span>Recebeu um valor de {nomeResp(respId)}?</span>
+                  <span>Recebeu?</span>
                   <CampoValor
                     className="campo w-32 py-1"
                     placeholder="0,00"

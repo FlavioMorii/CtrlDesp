@@ -7,8 +7,8 @@ import type { DataISO } from '../lib/parcelas'
 import { mensagemErro } from '../lib/supabase'
 import CampoValor from './CampoValor'
 import {
-  confirmarOcorrencia, dataDaOcorrencia, payloadDeOcorrencia, pularOcorrencia, ultimoValorConfirmado,
-  type MesResolvido, type Recorrente,
+  confirmarOcorrencia, dataDaOcorrencia, payloadDeOcorrencia, pularOcorrencia, removerAjusteMes, salvarAjusteMes, ultimoValorConfirmado,
+  type AjusteMes, type MesResolvido, type Recorrente,
 } from '../lib/recorrentes'
 
 interface Props {
@@ -16,6 +16,8 @@ interface Props {
   hoje: DataISO
   pendentes: Recorrente[]
   resolvidos: MesResolvido[]
+  /** Valores ajustados neste mês, sem confirmar o mês. */
+  ajustes: AjusteMes[]
   ctx: CtxFormas
   padraoId: string | null
   online: boolean
@@ -25,7 +27,7 @@ interface Props {
  * Recorrências do mês aguardando confirmação, em lista compacta.
  * Valor e data podem ser ajustados antes de confirmar. Pode-se ocultar as que ainda não venceram.
  */
-export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos, ctx, padraoId, online }: Props) {
+export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos, ajustes, ctx, padraoId, online }: Props) {
   const qc = useQueryClient()
   // Ajustes digitados, por recorrência. Sem ajuste, valem o valor do cadastro e a data prevista.
   const [valores, setValores] = useState<Record<string, string>>({})
@@ -45,7 +47,41 @@ export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos,
     .sort((a, b) => dataDaOcorrencia(a, mes).localeCompare(dataDaOcorrencia(b, mes)) || a.nome.localeCompare(b.nome, 'pt-BR'))
   const ocultas = pendentes.length - visiveis.length
 
-  const valorInicial = (r: Recorrente) => valores[r.id] ?? (r.tipo === 'fixo' ? centavosParaInput(r.valor_centavos) : '')
+  const ajusteDo = (r: Recorrente) => ajustes.find((a) => a.recorrente_id === r.id && a.mes === mes)
+  const valorInicial = (r: Recorrente) =>
+    valores[r.id] ?? (ajusteDo(r) ? centavosParaInput(ajusteDo(r)!.valor_centavos) : r.tipo === 'fixo' ? centavosParaInput(r.valor_centavos) : '')
+
+  // Salva o valor deste mês, sem confirmar a despesa (ela só entra no total do mês ao ser paga).
+  async function salvarValorDoMes(rec: Recorrente) {
+    setErro(null)
+    const valor = parseBRL(valorInicial(rec))
+    if (valor === null || valor <= 0) return setErro(`Informe um valor válido para "${rec.nome}".`)
+    setOcupado(rec.id)
+    try {
+      await salvarAjusteMes(rec.id, mes, valor)
+      setValores((v) => { const n = { ...v }; delete n[rec.id]; return n })
+      await atualizar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+    } finally {
+      setOcupado(null)
+    }
+  }
+
+  // Volta o mês ao valor do cadastro.
+  async function voltarValorDoCadastro(rec: Recorrente) {
+    setErro(null)
+    setOcupado(rec.id)
+    try {
+      await removerAjusteMes(rec.id, mes)
+      setValores((v) => { const n = { ...v }; delete n[rec.id]; return n })
+      await atualizar()
+    } catch (e) {
+      setErro(mensagemErro(e))
+    } finally {
+      setOcupado(null)
+    }
+  }
   const dataInicial = (r: Recorrente) => datas[r.id] ?? dataDaOcorrencia(r, mes)
 
   // A data ajustada não pode sair do mês confirmado.
@@ -141,6 +177,16 @@ export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos,
                     value={valorInicial(r)}
                     onValor={(t) => setValores((v) => ({ ...v, [r.id]: t }))}
                   />
+                  {valores[r.id] !== undefined && parseBRL(valores[r.id]) !== null && parseBRL(valores[r.id]) !== ajusteDo(r)?.valor_centavos && (
+                    <button className="btn-secundario px-2 py-0.5 text-xs" disabled={!online || ocupadoAqui} onClick={() => salvarValorDoMes(r)}>
+                      Salvar valor do mês
+                    </button>
+                  )}
+                  {ajusteDo(r) && valores[r.id] === undefined && (
+                    <button className="text-xs text-slate-600 underline disabled:opacity-40" disabled={!online || ocupadoAqui} onClick={() => voltarValorDoCadastro(r)}>
+                      voltar ao cadastro
+                    </button>
+                  )}
                   <button className="btn-primario px-2 py-0.5 text-xs" disabled={!online || ocupadoAqui} onClick={() => confirmar(r)}>
                     {ocupadoAqui ? '…' : 'Confirmar'}
                   </button>

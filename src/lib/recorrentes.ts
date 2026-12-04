@@ -40,6 +40,12 @@ export interface MesResolvido {
 }
 
 /** Chave única de uma ocorrência (recorrência + mês). */
+export interface AjusteMes {
+  recorrente_id: string
+  mes: DataISO
+  valor_centavos: number
+}
+
 export const chaveOcorrencia = (recorrenteId: string, mes: DataISO) => `${recorrenteId}|${mes}`
 
 /** Primeiro dia de um mês, a partir de qualquer data do mês. */
@@ -121,11 +127,14 @@ export function useRecorrentes() {
         supabase.from('recorrentes').select(COLUNAS).order('nome'),
         supabase.from('recorrentes_meses').select('recorrente_id, mes, status, despesa_id, valor_centavos'),
       ])
+      const c = await supabase.from('recorrentes_ajustes').select('recorrente_id, mes, valor_centavos')
       if (a.error) throw a.error
       if (b.error) throw b.error
+      if (c.error) throw c.error
       return {
         recorrentes: (a.data ?? []).map((r) => ({ ...r, valor_centavos: Number(r.valor_centavos) })) as Recorrente[],
         resolvidos: (b.data ?? []).map((r) => ({ ...r, valor_centavos: r.valor_centavos === null ? null : Number(r.valor_centavos) })) as MesResolvido[],
+        ajustes: (c.data ?? []).map((r) => ({ ...r, valor_centavos: Number(r.valor_centavos) })) as AjusteMes[],
       }
     },
   })
@@ -179,6 +188,31 @@ export async function confirmarOcorrencia(rec: Recorrente, mes: DataISO, payload
     valor_centavos: valorCentavos,
   })
   if (error) throw error
+  // O ajuste do mês foi para a despesa; depois de confirmado, o valor é o da despesa.
+  await supabase.from('recorrentes_ajustes').delete().eq('recorrente_id', rec.id).eq('mes', mes)
+}
+
+/** Ajusta o valor de um mês, sem confirmar o mês (ex.: a conta chegou com outro valor). */
+export async function salvarAjusteMes(recorrenteId: string, mes: DataISO, valorCentavos: number): Promise<void> {
+  const { error } = await supabase.from('recorrentes_ajustes').upsert({ recorrente_id: recorrenteId, mes, valor_centavos: valorCentavos })
+  if (error) throw error
+}
+
+/** Volta o mês ao valor do cadastro (ou à sugestão, nas variáveis). */
+export async function removerAjusteMes(recorrenteId: string, mes: DataISO): Promise<void> {
+  const { error } = await supabase.from('recorrentes_ajustes').delete().eq('recorrente_id', recorrenteId).eq('mes', mes)
+  if (error) throw error
+}
+
+/**
+ * Valor previsto de um mês: o ajuste do mês, se houver; senão o valor do cadastro (fixas)
+ * ou o último valor confirmado (variáveis, com o valor do cadastro como referência).
+ */
+export function valorDoMes(rec: Recorrente, mes: DataISO, ajustes: AjusteMes[], resolvidos: MesResolvido[]): number {
+  const ajuste = ajustes.find((a) => a.recorrente_id === rec.id && a.mes === mes)
+  if (ajuste) return ajuste.valor_centavos
+  if (rec.tipo === 'fixo') return rec.valor_centavos
+  return ultimoValorConfirmado(resolvidos, rec.id) ?? rec.valor_centavos
 }
 
 export async function pularOcorrencia(recorrenteId: string, mes: DataISO): Promise<void> {
