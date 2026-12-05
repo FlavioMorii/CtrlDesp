@@ -3,7 +3,7 @@ import { centavosParaInput, formatarBRL, parseBRL, parsePercentual } from './din
 import { novoUUID } from './uuid'
 import { analisarFatura, gerarParcelas, hojeISO, type AnaliseFatura, type CartaoConfig, type DataISO } from './parcelas'
 import { calcularRateio, percentualEmCentavos, ratearParcelas, type EntradaDivisao, type Rateio } from './rateio'
-import type { Conta, FormaPagamento, PayloadDespesa } from './tipos'
+import type { Conta, FormaPagamento, Grupo, PayloadDespesa } from './tipos'
 
 export interface DivisaoForm {
   responsavelId: string
@@ -72,6 +72,8 @@ export interface FormDespesa {
   vale?: ValeForm
   /** Compra à qual a despesa pertence (quando é parte de uma compra paga em mais de uma forma). */
   compraId?: string | null
+  /** Só para grupos que não são gasto (ex.: recarga de tag): conta/tag que recebeu o valor. */
+  contaDestinoId?: string | null
   partes?: ParteForm[]
 }
 
@@ -79,6 +81,8 @@ export interface FormDespesa {
 export interface CtxFormas {
   formas: FormaPagamento[]
   contas: Conta[]
+  /** Grupos, para saber se a despesa é transferência (aceita conta de destino). */
+  grupos?: Grupo[]
 }
 
 export function formVazio(id: string, formaId: string | null, contaId: string | null, responsavelPadraoId: string | null): FormDespesa {
@@ -158,6 +162,12 @@ export function montarPayload(form: FormDespesa, ctx: CtxFormas): ResultadoPaylo
   if (!form.grupoId) return { ok: false, erro: 'Escolha o grupo.' }
   if (!form.subgrupoId) return { ok: false, erro: 'Escolha o subgrupo.' }
   if (!form.responsavelPadraoId) return { ok: false, erro: 'Defina o responsável pela despesa.' }
+  // Conta de destino só vale para transferências (grupo que não é gasto); em outros grupos é descartada.
+  const grupo = ctx.grupos?.find((g) => g.id === form.grupoId)
+  const destino = grupo?.conta_como_gasto === false && form.contaDestinoId ? ctx.contas.find((c) => c.id === form.contaDestinoId) : undefined
+  if (grupo?.conta_como_gasto === false && form.contaDestinoId && (!destino || destino.id === conta?.id)) {
+    return { ok: false, erro: 'Conta de destino inválida.' }
+  }
 
   const credito = forma.tipo === 'credito'
   const qtd = credito ? form.qtdParcelas : 1
@@ -203,6 +213,7 @@ export function montarPayload(form: FormDespesa, ctx: CtxFormas): ResultadoPaylo
       fatura_alterada_manual: alterada,
       evento_id: form.eventoId ?? null,
       compra_id: form.compraId ?? null,
+      conta_destino_id: destino?.id ?? null,
       rateios: rateio.rateios,
       parcelas: parcelas.map((p, i) => ({ ...p, rateios: matriz[i] })),
     },
@@ -237,6 +248,7 @@ function montarComVale(form: FormDespesa, ctx: CtxFormas, vale: ValeForm): Resul
       compraId,
       formaId: vale.formaId,
       contaId: null,
+      contaDestinoId: null,
       qtdParcelas: 1,
       fatura: { mesFatura: null, confirmada: false },
       valorTexto: centavosParaInput(valorVale),
@@ -343,6 +355,7 @@ export function payloadParaForm(p: PayloadDespesa, responsavelPadraoUsuario: str
     descricao: p.descricao ?? '',
     eventoId: p.evento_id ?? null,
     compraId: p.compra_id ?? null,
+    contaDestinoId: p.conta_destino_id ?? null,
     fatura: { mesFatura: p.primeira_fatura, confirmada: p.primeira_fatura !== null },
     responsavelPadraoId: padrao,
     divisoes: p.rateios

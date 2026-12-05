@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useCadastros } from '../lib/cadastros'
-import { conferir, consumoDaConta, salvarConferencia, transferenciasNoPeriodo, ultimaConferencia } from '../lib/conferencia'
+import { conferir, consumoDaConta, entradasDaConta, salvarConferencia, ultimaConferencia } from '../lib/conferencia'
 import { formatarBRL, parseBRL, centavosParaInput } from '../lib/dinheiro'
 import { formatarData, hojeISO, type DataISO } from '../lib/parcelas'
 import { useOnline } from '../lib/online'
@@ -31,22 +31,21 @@ export default function Conferencia() {
   })
   const base = ultima.data
   const saldoInformado = parseBRL(saldoTexto)
-  const grupoIds = cad.grupos.filter((g) => g.conta_como_gasto === false).map((g) => g.id)
 
   const consumo = useQuery({
     queryKey: ['conferencia-consumo', contaId, base?.data, data],
     queryFn: () => consumoDaConta(contaId!, base!.data, data),
     enabled: !!contaId && !!base && data > base.data && online,
   })
-  const transf = useQuery({
-    queryKey: ['conferencia-transf', base?.data, data, grupoIds.join(',')],
-    queryFn: () => transferenciasNoPeriodo(grupoIds, base!.data, data),
-    enabled: !!base && data > base.data && online,
+  const entradas = useQuery({
+    queryKey: ['conferencia-entradas', contaId, base?.data, data],
+    queryFn: () => entradasDaConta(contaId!, base!.data, data),
+    enabled: !!contaId && !!base && data > base.data && online,
   })
 
   const resultado =
-    base && saldoInformado !== null && consumo.data !== undefined
-      ? conferir({ saldoAnteriorCentavos: base.saldo_centavos, consumoCentavos: consumo.data, saldoInformadoCentavos: saldoInformado })
+    base && saldoInformado !== null && consumo.data !== undefined && entradas.data !== undefined
+      ? conferir({ saldoAnteriorCentavos: base.saldo_centavos, consumoCentavos: consumo.data, entradasCentavos: entradas.data, saldoInformadoCentavos: saldoInformado })
       : null
 
   async function salvar() {
@@ -120,9 +119,8 @@ export default function Conferencia() {
                     ? `Entrou ${formatarBRL(resultado.diferencaCentavos)} a mais do que está lançado`
                     : `Saiu ${formatarBRL(-resultado.diferencaCentavos)} a mais do que está lançado`}
               </div>
-              <div>Saldo esperado: {formatarBRL(resultado.saldoEsperadoCentavos)} (anterior {formatarBRL(base.saldo_centavos)} − consumo lançado {formatarBRL(consumo.data ?? 0)})</div>
-              <div>Transferências lançadas no período (ex.: recargas no cartão): {formatarBRL(transf.data ?? 0)}</div>
-              {resultado.situacao === 'entrou' && <p className="text-xs">Provável recarga que ainda não foi lançada no cartão (grupo Transferências).</p>}
+              <div>Saldo esperado: {formatarBRL(resultado.saldoEsperadoCentavos)} (anterior {formatarBRL(base.saldo_centavos)} + recargas {formatarBRL(entradas.data ?? 0)} − consumo lançado {formatarBRL(consumo.data ?? 0)})</div>
+              {resultado.situacao === 'entrou' && <p className="text-xs">Entrou mais do que as recargas lançadas para esta conta: falta lançar a recarga (no cartão, com esta conta como destino).</p>}
               {resultado.situacao === 'saiu' && <p className="text-xs">Provável pedágio ou estacionamento que ainda não foi lançado.</p>}
             </div>
           )}

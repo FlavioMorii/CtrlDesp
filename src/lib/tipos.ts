@@ -103,6 +103,8 @@ export interface PayloadDespesa {
   evento_id?: string | null
   /** Liga as partes de uma compra paga em mais de uma forma (ex.: cartão + vale). */
   compra_id?: string | null
+  /** Só em transferências (grupo que não é gasto): conta/tag que recebeu o valor (ex.: recarga de tag). */
+  conta_destino_id?: string | null
   rateios: Rateio[]
   parcelas: ParcelaPayload[]
 }
@@ -125,6 +127,7 @@ export interface DespesaServidor {
   fatura_alterada_manual: boolean
   evento_id: string | null
   compra_id?: string | null
+  conta_destino_id?: string | null
   criado_em: string
   atualizado_em: string
 }

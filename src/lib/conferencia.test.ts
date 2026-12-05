@@ -22,3 +22,17 @@ describe('conferir', () => {
     expect(r.situacao).toBe('saiu')
   })
 })
+
+describe('conferir com recargas da conta', () => {
+  it('recarga lançada para esta conta entra no saldo esperado', () => {
+    // Antes: 50,00. Recarga de 50,00 lançada para a tag. Pedágios: 25,50. Esperado: 74,50.
+    const r = conferir({ saldoAnteriorCentavos: 5000, entradasCentavos: 5000, consumoCentavos: 2550, saldoInformadoCentavos: 7450 })
+    expect(r.saldoEsperadoCentavos).toBe(7450)
+    expect(r.situacao).toBe('confere')
+  })
+  it('recarga não lançada continua aparecendo como entrou', () => {
+    const r = conferir({ saldoAnteriorCentavos: 5000, entradasCentavos: 0, consumoCentavos: 2550, saldoInformadoCentavos: 7450 })
+    expect(r.diferencaCentavos).toBe(5000)
+    expect(r.situacao).toBe('entrou')
+  })
+})

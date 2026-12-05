@@ -7,6 +7,8 @@ export interface EntradaConferencia {
   saldoAnteriorCentavos: number
   /** Soma dos lançamentos de consumo da conta entre as duas datas. */
   consumoCentavos: number
+  /** Soma das recargas lançadas para esta conta (conta de destino) entre as duas datas. */
+  entradasCentavos?: number
   /** Saldo informado agora, pelo extrato. */
   saldoInformadoCentavos: number
 }
@@ -19,7 +21,7 @@ export interface ResultadoConferencia {
 }
 
 export function conferir(e: EntradaConferencia): ResultadoConferencia {
-  const esperado = e.saldoAnteriorCentavos - e.consumoCentavos
+  const esperado = e.saldoAnteriorCentavos + (e.entradasCentavos ?? 0) - e.consumoCentavos
   const diferenca = e.saldoInformadoCentavos - esperado
   const situacao = Math.abs(diferenca) < 1 ? 'confere' : diferenca > 0 ? 'entrou' : 'saiu'
   return { saldoEsperadoCentavos: esperado, diferencaCentavos: diferenca, situacao }
@@ -57,13 +59,12 @@ export async function consumoDaConta(contaId: string, ini: DataISO, fim: DataISO
   return (data ?? []).reduce((s, r) => s + Number(r.valor_centavos), 0)
 }
 
-/** Soma dos lançamentos em grupos que não são gasto (transferências, ex.: recargas) no período. */
-export async function transferenciasNoPeriodo(grupoIds: string[], ini: DataISO, fim: DataISO): Promise<number> {
-  if (grupoIds.length === 0) return 0
+/** Soma das recargas cuja conta de destino é esta conta, com data > ini e <= fim. */
+export async function entradasDaConta(contaId: string, ini: DataISO, fim: DataISO): Promise<number> {
   const { data, error } = await supabase
     .from('despesas')
     .select('valor_centavos')
-    .in('grupo_id', grupoIds)
+    .eq('conta_destino_id', contaId)
     .gt('data', ini)
     .lte('data', fim)
   if (error) throw error

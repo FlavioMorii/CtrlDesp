@@ -2,7 +2,7 @@
 import { supabase } from './supabase'
 
 /** Número da última migration (supabase/migrations/000N_*.sql). Atualize junto com cada migration nova. */
-export const VERSAO_BANCO_ESPERADA = 29
+export const VERSAO_BANCO_ESPERADA = 30
 
 const MIGRATIONS: Record<number, string> = {
   5: '0005_formas_pagamento.sql',
@@ -30,6 +30,7 @@ const MIGRATIONS: Record<number, string> = {
   27: '0027_recorrentes_ajustes_do_mes.sql',
   28: '0028_planos_por_compra.sql',
   29: '0029_conferencia_arquivos_csv.sql',
+  30: '0030_recarga_conta_destino.sql',
 }
 
 export interface SituacaoBanco {

@@ -419,6 +419,21 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       </>
       )}
 
+      {/* Recarga de tag lançada no cartão: diz em qual conta/tag o valor entrou (usado na conferência de saldo). */}
+      {f.grupoId && cad.grupos.find((g) => g.id === f.grupoId)?.conta_como_gasto === false && (
+        <div>
+          <span className="rotulo">Conta/tag que recebeu (opcional)</span>
+          <div className="flex flex-wrap gap-2">
+            {cad.contas.filter((c) => (c.ativa || c.id === inicial.contaDestinoId) && c.id !== f.contaId).map((c) => (
+              <button key={c.id} type="button" title={cad.formas.find((x) => x.id === c.forma_pagamento_id)?.nome} onClick={() => set({ contaDestinoId: f.contaDestinoId === c.id ? null : c.id })} className={`chip ${f.contaDestinoId === c.id ? 'chip-on' : 'chip-off'}`}>
+                {c.nome}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">Para recarga de tag: o valor entra no saldo esperado da tag na conferência de saldo.</p>
+        </div>
+      )}
+
       {/* Com a divisão por grupo, a descrição é de cada parte (ver PartesGrupo). */}
       {!f.dividirGrupos && (
         <div>

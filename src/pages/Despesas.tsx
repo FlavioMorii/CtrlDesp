@@ -219,6 +219,9 @@ export default function Despesas() {
             {d.fatura_alterada_manual && <span className="ml-1 text-xs text-slate-500" title="Fatura alterada manualmente">✎</span>}
             {proxima(p0) && <span className="ml-1 text-xs text-orange-600" title="Próxima ao fechamento">⚠</span>}
             {terceiros && <span className="ml-1 text-xs text-sky-700" title="Dividida com terceiros">⇆</span>}
+            {!contaComoGasto(p0) && (
+              <span className="ml-1 rounded bg-violet-50 px-1 text-[10px] font-normal text-violet-800" title="Transferência: fica na fatura, mas não entra nos gastos do mês">↪ transferência</span>
+            )}
             {conferida === true && (
               <span className="ml-1 rounded bg-emerald-50 px-1 text-[10px] font-normal text-emerald-700" title="Encontrada no extrato na conferência de fatura">✓ conferida</span>
             )}
@@ -234,6 +237,7 @@ export default function Despesas() {
           <span className="block truncate text-xs text-slate-500">
             {nomeGrupo(d.grupo_id)} › {nomeSub(d.subgrupo_id)} · {nomeForma(d.forma_pagamento_id)}
             {d.conta_id ? ` · ${nomeConta(d.conta_id)}` : ''}
+            {d.conta_destino_id ? ` → ${nomeConta(d.conta_destino_id)}` : ''}
             {d.descricao ? ` · ${d.descricao}` : ''}
             {d.evento_id ? ` · evento: ${nomeEvento(d.evento_id)}` : ''}
           </span>

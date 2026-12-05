@@ -282,3 +282,34 @@ describe('edição: vale e divisão mantêm a despesa original na 1ª parte', ()
     ])
   })
 })
+
+describe('conta de destino de recarga', () => {
+  const grupos = [
+    { id: 'g', familia_id: 'f', nome: 'Gasto', ativo: true, conta_como_gasto: true },
+    { id: 'gt', familia_id: 'f', nome: 'Transferência', ativo: true, conta_como_gasto: false },
+  ]
+  const ctxG = { ...ctx, contas: [...ctx.contas, conta('tag', 'pix')], grupos }
+  const recarga = (extra: Partial<FormDespesa> = {}) => ({
+    ...base(), grupoId: 'gt', valorTexto: '50', qtdParcelas: 1, formaId: 'credito', contaId: 'master', contaDestinoId: 'tag', ...extra,
+  })
+
+  it('grava a conta de destino quando o grupo não é gasto', () => {
+    const r = montarPayload(recarga(), ctxG)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payload.conta_destino_id).toBe('tag')
+  })
+  it('descarta a conta de destino em grupo que é gasto', () => {
+    const r = montarPayload(recarga({ grupoId: 'g' }), ctxG)
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payload.conta_destino_id).toBeNull()
+  })
+  it('recusa conta de destino igual à do lançamento', () => {
+    const r = montarPayload(recarga({ contaDestinoId: 'master' }), ctxG)
+    expect(r.ok).toBe(false)
+  })
+  it('carrega a conta de destino ao editar', () => {
+    const r = montarPayload(recarga(), ctxG)
+    if (!r.ok) throw new Error(r.erro)
+    expect(payloadParaForm(r.payload, 'eu').contaDestinoId).toBe('tag')
+  })
+})
