@@ -485,3 +485,17 @@ export async function buscarLogConferencias(): Promise<ProcessamentoConferencia[
   if (error) throw error
   return ((data ?? []) as unknown as ProcessamentoConferencia[]).map((x) => ({ ...x, soma_extrato: Number(x.soma_extrato) }))
 }
+
+/** Linhas do extrato vinculadas a esta despesa (chaves). */
+export async function buscarChavesVinculoDaDespesa(despesaId: string): Promise<string[]> {
+  const { data, error } = await supabase.from('conferencias_vinculos').select('chave_extrato').eq('despesa_id', despesaId)
+  if (error) throw error
+  return [...new Set((data ?? []).map((r) => r.chave_extrato as string))]
+}
+
+/** Desfaz os vínculos das linhas do extrato informadas (com todas as parcelas ligadas a elas). */
+export async function desfazerVinculosDaDespesa(chaves: string[]): Promise<void> {
+  if (chaves.length === 0) return
+  const { error } = await supabase.from('conferencias_vinculos').delete().in('chave_extrato', chaves)
+  if (error) throw error
+}

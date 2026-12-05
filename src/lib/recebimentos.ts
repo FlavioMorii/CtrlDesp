@@ -9,6 +9,8 @@ export interface RecebimentoRegistro {
   data: DataISO
   descricao: string | null
   origem: 'terceiro' | 'parcela'
+  /** Plano de pagamento ao qual o pagamento pertence (abate o plano, sem dar baixa em parcelas). */
+  plano_id: string | null
   /** Recebimento anterior ao controle de baixas (migration 0024): não se sabe quais parcelas ele baixou. */
   legado: boolean
 }
@@ -16,7 +18,7 @@ export interface RecebimentoRegistro {
 export async function buscarRecebimentos(): Promise<RecebimentoRegistro[]> {
   const { data, error } = await supabase
     .from('recebimentos')
-    .select('id, responsavel_id, valor_centavos, data, descricao, origem, baixas:recebimento_baixas(count)')
+    .select('id, responsavel_id, valor_centavos, data, descricao, origem, plano_id, baixas:recebimento_baixas(count)')
     .order('data', { ascending: false })
     .order('criado_em', { ascending: false })
     .limit(500)
@@ -63,4 +65,17 @@ export async function excluirRecebimento(id: string): Promise<{ desfeitas: numbe
   if (error) throw error
   const r = data as { desfeitas: number; legado: boolean }
   return { desfeitas: Number(r.desfeitas), legado: !!r.legado }
+}
+
+/** Pagamento que abate um plano de pagamento (não dá baixa em parcelas). */
+export async function registrarPagamentoPlano(r: { planoId: string; responsavelId: string; valor: number; data: DataISO; descricao: string | null }): Promise<void> {
+  const { error } = await supabase.from('recebimentos').insert({
+    responsavel_id: r.responsavelId,
+    valor_centavos: r.valor,
+    data: r.data,
+    descricao: r.descricao?.trim() || null,
+    origem: 'terceiro',
+    plano_id: r.planoId,
+  })
+  if (error) throw error
 }

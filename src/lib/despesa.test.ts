@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contasParaForma, formVazio, montarPayload, montarPayloads, payloadParaForm, precisaConfirmarFatura, ratearPelaMesmaDivisao, type CtxFormas, type ParteForm } from './despesa'
+import { contasParaForma, formVazio, montarPayload, montarPayloads, payloadParaForm, precisaConfirmarFatura, ratearPelaMesmaDivisao, type CtxFormas, type FormDespesa, type ParteForm } from './despesa'
 import type { Conta, FormaPagamento } from './tipos'
 
 const forma = (id: string, tipo: FormaPagamento['tipo'], exige_conta = true): FormaPagamento => ({ id, familia_id: 'f', nome: id, tipo, exige_conta, ordem: 0, ativo: true })
@@ -234,5 +234,51 @@ describe('compra com vale segue a divisão do cartão', () => {
     expect(vale.valor_centavos).toBe(10000)
     expect(vale.rateios).toEqual([{ responsavel_id: 'joao', valor_centavos: 10000 }])
     expect(vale.parcelas[0].rateios).toEqual([{ responsavel_id: 'joao', valor_centavos: 10000 }])
+  })
+})
+
+describe('edição: vale e divisão mantêm a despesa original na 1ª parte', () => {
+  const ORIGINAL = 'orig'
+  const CONFLITO = '2026-11-20T10:00:00+00:00'
+  const edicao = (extra: Partial<FormDespesa>) => ({
+    ...base(),
+    id: ORIGINAL,
+    atualizadoEmEsperado: CONFLITO,
+    valorTexto: '1000,00',
+    qtdParcelas: 1,
+    formaId: 'outro',
+    contaId: null,
+    ...extra,
+  })
+
+  it('vale na edição: a despesa original fica com o cartão e a parte do vale é nova, na mesma compra', () => {
+    const form = edicao({ formaId: 'credito', contaId: 'master', qtdParcelas: 10, fatura: { mesFatura: '2026-12-01', confirmada: true }, vale: { valorTexto: '100,00', formaId: 'outro' } })
+    const r = montarPayloads(form, ctx)
+    if (!r.ok) throw new Error(r.erro)
+    const [cartao, vale] = r.payloads
+    expect(cartao.id).toBe(ORIGINAL)
+    expect(cartao.atualizado_em_esperado).toBe(CONFLITO)
+    expect(cartao.compra_id).toBe(ORIGINAL)
+    expect(vale.id).not.toBe(ORIGINAL)
+    expect(vale.atualizado_em_esperado).toBeNull()
+    expect(vale.compra_id).toBe(ORIGINAL)
+  })
+
+  it('divisão por grupo na edição: a 1ª parte é a original; as outras são novas e sem controle de conflito', () => {
+    const r = montarPayloads(
+      edicao({
+        dividirGrupos: true,
+        partes: [
+          { id: ORIGINAL, modo: 'valor', valorTexto: '600,00', descricao: '', grupoId: 'g1', subgrupoId: 's1', divisoes: [] },
+          { id: 'nova', modo: 'valor', valorTexto: '400,00', descricao: '', grupoId: 'g2', subgrupoId: 's2', divisoes: [] },
+        ],
+      }),
+      ctx,
+    )
+    if (!r.ok) throw new Error(r.erro)
+    expect(r.payloads.map((p) => [p.id, p.atualizado_em_esperado, p.valor_centavos])).toEqual([
+      [ORIGINAL, CONFLITO, 60000],
+      ['nova', null, 40000],
+    ])
   })
 })

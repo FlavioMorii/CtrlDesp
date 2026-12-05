@@ -39,11 +39,13 @@ interface Props {
   onAlterado?: () => void
   /** Permite dividir a compra por grupo/subgrupo (só em lançamento novo). */
   podeDividirGrupos?: boolean
+  /** Motivo que impede dividir ou usar vale nesta despesa (ex.: já tem recebimentos). Mostrado no lugar das opções. */
+  bloqueioDivisao?: string | null
   /** Campos extras exibidos antes do botão de salvar (ex.: dados de uma recorrência). */
   extras?: React.ReactNode
 }
 
-export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, extras, onGuardarPendente }: Props) {
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, bloqueioDivisao, extras, onGuardarPendente }: Props) {
   const cad = useCadastros()
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
@@ -115,7 +117,8 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       set({ dividirGrupos: false, partes: [] })
       return
     }
-    const primeira: ParteForm = { id: novoUUID(), modo: 'valor', valorTexto: '', descricao: f.descricao, grupoId: f.grupoId, subgrupoId: f.subgrupoId, divisoes: f.divisoes }
+    // Na edição, a 1ª parte é a própria despesa (mantém o controle de conflito).
+    const primeira: ParteForm = { id: inicial.atualizadoEmEsperado ? inicial.id : novoUUID(), modo: 'valor', valorTexto: '', descricao: f.descricao, grupoId: f.grupoId, subgrupoId: f.subgrupoId, divisoes: f.divisoes }
     const segunda: ParteForm = { id: novoUUID(), modo: 'valor', valorTexto: '', descricao: '', grupoId: null, subgrupoId: null, divisoes: [] }
     set({ dividirGrupos: true, partes: [primeira, segunda], vale: undefined })
   }
@@ -316,7 +319,11 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
         </div>
       )}
 
-      {podeDividirGrupos && !inicial.atualizadoEmEsperado && (
+      {podeDividirGrupos && bloqueioDivisao && !f.dividirGrupos && !f.vale && (
+        <p className="-mt-2 text-right text-xs text-slate-600">{bloqueioDivisao}</p>
+      )}
+
+      {podeDividirGrupos && !bloqueioDivisao && (
         <div className="-mt-2 flex flex-wrap justify-end gap-x-4 gap-y-1 text-right">
           {!f.dividirGrupos && (
             <button type="button" className="text-sm text-marca-700 underline" onClick={alternarVale}>

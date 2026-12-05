@@ -223,7 +223,8 @@ function montarComVale(form: FormDespesa, ctx: CtxFormas, vale: ValeForm): Resul
   if (valorVale === null || valorVale <= 0) return { ok: false, erro: 'Informe o valor pago com vale.' }
   if (valorVale >= total) return { ok: false, erro: 'O valor pago com vale precisa ser menor que o total da compra.' }
   if (!vale.formaId) return { ok: false, erro: 'Escolha a forma do vale.' }
-  const compraId = form.id
+  // Compra: a da despesa (se já for parte de uma compra) ou a própria despesa.
+  const compraId = form.compraId ?? form.id
   const cartao = montarPayload({ ...form, vale: undefined, compraId, valorTexto: centavosParaInput(total - valorVale) }, ctx)
   if (!cartao.ok) return { ok: false, erro: `Parte no pagamento principal: ${cartao.erro}` }
   const outra = montarPayload(
@@ -231,6 +232,8 @@ function montarComVale(form: FormDespesa, ctx: CtxFormas, vale: ValeForm): Resul
       ...form,
       vale: undefined,
       id: novoUUID(),
+      // Parte nova: não tem controle de conflito da despesa original.
+      atualizadoEmEsperado: null,
       compraId,
       formaId: vale.formaId,
       contaId: null,
@@ -300,6 +303,8 @@ export function montarPayloads(form: FormDespesa, ctx: CtxFormas): ResultadoPayl
         dividirGrupos: false,
         partes: undefined,
         id: p.id,
+        // Só a 1ª parte é a despesa original (com controle de conflito); as demais são novas.
+        atualizadoEmEsperado: i === 0 ? form.atualizadoEmEsperado : null,
         valorTexto: centavosParaInput(valores[i]),
         descricao: p.descricao,
         grupoId: p.grupoId,

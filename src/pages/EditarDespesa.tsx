@@ -10,6 +10,7 @@ import { useOnline } from '../lib/online'
 import { formatarBRL } from '../lib/dinheiro'
 import { formatarData } from '../lib/parcelas'
 import { mensagemErro, supabase } from '../lib/supabase'
+import { buscarChavesVinculoDaDespesa, desfazerVinculosDaDespesa } from '../lib/conferenciaFatura'
 import { enviarDespesa } from '../lib/sync'
 import type { PayloadDespesa } from '../lib/tipos'
 import { useAlteracoesNaoSalvas } from '../lib/alteracoes'
@@ -37,6 +38,25 @@ export default function EditarDespesa() {
   const q = useQuery({ queryKey: ['despesa', id], queryFn: () => buscarDespesa(id!), enabled: !!id, staleTime: 0 })
   // Compra paga em mais de uma forma (ex.: cartão + cashback): as partes são despesas separadas.
   const compraId = q.data?.despesa.compra_id ?? null
+  // Vínculos de conferência e plano da compra: impedem dividir por grupo ou usar vale nesta despesa.
+  const despesaId = q.data?.despesa.id ?? null
+  const chavesVinculo = useQuery({
+    queryKey: ['vinculos-despesa', despesaId],
+    enabled: !!despesaId,
+    queryFn: () => buscarChavesVinculoDaDespesa(despesaId!),
+  })
+  const chaveDaCompra = q.data ? (q.data.despesa.compra_id ?? q.data.despesa.id) : null
+  const planoDaCompra = useQuery({
+    queryKey: ['plano-compra', chaveDaCompra],
+    enabled: !!chaveDaCompra,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('planos_recebimento').select('id').eq('compra_id', chaveDaCompra!)
+      if (error) throw error
+      return data ?? []
+    },
+  })
+  const [desfazendoVinculo, setDesfazendoVinculo] = useState(false)
+  const [erroVinculo, setErroVinculo] = useState<string | null>(null)
   const partesCompra = useQuery({
     queryKey: ['compra-partes', compraId],
     enabled: !!compraId,
@@ -58,8 +78,33 @@ export default function EditarDespesa() {
     ? `Esta despesa tem ${d.recebidos} parte(s) de terceiros já marcada(s) como recebida(s). As marcações são mantidas quando a parcela e o responsável continuam os mesmos. Deseja continuar?`
     : null
 
+  // Motivo que impede dividir ou usar vale: recebimentos, plano, compra já dividida ou vínculo de conferência.
+  const partesN = partesCompra.data?.length ?? 1
+  const vinculadas = chavesVinculo.data ?? []
+  const motivoForte = d.recebidos > 0
+    ? 'Esta despesa tem recebimentos de terceiros: não dá para dividir por grupo nem usar vale.'
+    : (planoDaCompra.data ?? []).length > 0
+      ? 'A compra tem plano de pagamento: não dá para dividir por grupo nem usar vale.'
+      : partesN > 1
+        ? 'Esta compra já está dividida em partes.'
+        : null
+  const bloqueioDivisao = motivoForte ?? (vinculadas.length > 0 ? 'A linha desta despesa está vinculada na conferência de fatura: desfaça o vínculo para dividir ou usar vale.' : null)
+
+  async function desfazerVinculo() {
+    setErroVinculo(null)
+    setDesfazendoVinculo(true)
+    try {
+      await desfazerVinculosDaDespesa(vinculadas)
+      await qc.invalidateQueries({ queryKey: ['vinculos-despesa'] })
+    } catch (e) {
+      setErroVinculo(mensagemErro(e))
+    } finally {
+      setDesfazendoVinculo(false)
+    }
+  }
+
   async function salvar(payloads: PayloadDespesa[]) {
-    // Edição nunca divide a compra: sempre chega um único payload.
+    // A 1ª parte é a própria despesa; as demais (divisão por grupo ou vale) são novas.
     for (const payload of payloads) await enviarDespesa(payload)
     await qc.invalidateQueries()
     voltar()
@@ -103,11 +148,23 @@ export default function EditarDespesa() {
         </div>
       )}
 
+      {!motivoForte && vinculadas.length > 0 && (
+        <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          <div>Esta despesa está vinculada à conferência de fatura. Para dividir por grupo ou usar vale, desfaça o vínculo.</div>
+          <button className="btn-secundario mt-2 py-1 text-sm" disabled={!online || desfazendoVinculo} onClick={desfazerVinculo}>
+            {desfazendoVinculo ? 'Desfazendo…' : 'Desfazer vínculo'}
+          </button>
+          {erroVinculo && <p className="mt-1 text-xs text-red-700">{erroVinculo}</p>}
+        </div>
+      )}
+
       <DespesaForm
         key={d.despesa.atualizado_em}
         inicial={inicial}
         textoSalvar="Salvar alterações"
         onSalvar={salvar}
+        podeDividirGrupos
+        bloqueioDivisao={bloqueioDivisao}
         avisoAntesDeSalvar={aviso}
         onAlterado={() => setSujo(true)}
         desabilitado={online ? null : 'Edição e exclusão exigem conexão com a internet.'}

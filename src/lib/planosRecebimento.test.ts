@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { montarAcompanhamento, type PlanoRecebimento } from './planosRecebimento'
+import { montarAcompanhamento, semCompraComPlano, type PlanoRecebimento } from './planosRecebimento'
 
 const plano = (over: Partial<PlanoRecebimento> = {}): PlanoRecebimento => ({
   id: 'p1',
   responsavel_id: 'joao',
+  compra_id: null,
   descricao: null,
   valor_total_centavos: 100000,
   parcelas: 12,
@@ -50,5 +51,37 @@ describe('montarAcompanhamento', () => {
   it('dia 31 vira o último dia dos meses curtos', () => {
     const a = montarAcompanhamento(plano({ primeira_data: '2027-01-31', parcelas: 2, valor_total_centavos: 2000 }), [], '2027-01-01')
     expect(a.linhas[1].data).toBe('2027-02-28')
+  })
+})
+
+describe('compra com plano', () => {
+  const item = (resp: string, despesa: { id: string; compra_id?: string | null }) => ({ responsavel_id: resp, parcela: { despesa } })
+
+  it('parcelas da compra coberta pelo plano do mesmo terceiro saem da lista', () => {
+    const itens = [
+      item('joao', { id: 'd1', compra_id: 'c1' }),
+      item('joao', { id: 'd2', compra_id: 'c1' }),
+      item('joao', { id: 'd3', compra_id: null }),
+      item('maria', { id: 'd4', compra_id: 'c1' }),
+    ]
+    const r = semCompraComPlano(itens, [{ responsavel_id: 'joao', compra_id: 'c1' }])
+    expect(r.map((x) => x.parcela.despesa.id)).toEqual(['d3', 'd4'])
+  })
+
+  it('compra sem compra_id usa a própria despesa como chave', () => {
+    const itens = [item('joao', { id: 'd9', compra_id: null })]
+    expect(semCompraComPlano(itens, [{ responsavel_id: 'joao', compra_id: 'd9' }])).toEqual([])
+  })
+
+  it('planos antigos (sem compra) não escondem parcelas', () => {
+    const itens = [item('joao', { id: 'd1', compra_id: 'c1' })]
+    expect(semCompraComPlano(itens, [{ responsavel_id: 'joao', compra_id: null }])).toHaveLength(1)
+  })
+
+  it('pagamentos do plano podem ser de antes do mês da 1ª parcela quando não se aplica o filtro de início', () => {
+    const plano = { id: 'p', responsavel_id: 'joao', compra_id: 'c1', descricao: null, valor_total_centavos: 100000, parcelas: 2, primeira_data: '2027-01-04' }
+    const pagos = [{ valor_centavos: 50000, data: '2026-10-01' }]
+    expect(montarAcompanhamento(plano, pagos, '2027-02-01', false).pagoCentavos).toBe(50000)
+    expect(montarAcompanhamento(plano, pagos, '2027-02-01').pagoCentavos).toBe(0)
   })
 })
