@@ -238,7 +238,8 @@ export default function Despesas() {
             {d.evento_id ? ` · evento: ${nomeEvento(d.evento_id)}` : ''}
           </span>
         </span>
-        <span className="shrink-0 text-right">
+        {/* Valor à direita com largura limitada: o texto longo quebra linha em vez de empurrar a descrição para fora. */}
+        <span className="max-w-[50%] min-w-0 shrink text-right">
           {soTerceiros ? (
             <>
               <span className="block font-semibold tabular-nums text-slate-400">{formatarBRL(valor)}</span>

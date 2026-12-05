@@ -6,6 +6,8 @@ import {
   agruparVinculos,
   alertasVencimento,
   buscarLogConferencias,
+  buscarUltimoArquivoConferencia,
+  salvarArquivoConferencia,
   registrarProcessamento,
   registrarSituacaoParcelas,
   buscarIgnorados,
@@ -81,6 +83,8 @@ export default function ConferenciaFatura() {
   const [texto, setTexto] = useEstadoLocal<string | null>('conferencia-fatura-csv', null)
   const [nomeArq, setNomeArq] = useEstadoLocal<string>('conferencia-fatura-nome', '')
   const [importadoEm, setImportadoEm] = useEstadoLocal<string | null>('conferencia-fatura-em', null)
+  // Id do arquivo guardado no banco que está nesta tela.
+  const [arquivoId, setArquivoId] = useEstadoLocal<string | null>('conferencia-fatura-arquivo-id', null)
   const qc = useQueryClient()
   const logQ = useQuery({ queryKey: ['conferencias-log'], queryFn: buscarLogConferencias, enabled: online })
   const dePara = useDePara()
@@ -110,6 +114,18 @@ export default function ConferenciaFatura() {
   const cartoesCredito = cad.contas.filter((c) => c.ativa && cad.formas.find((f) => f.id === c.forma_pagamento_id)?.tipo === 'credito')
 
   // Ao voltar de outra tela (ex.: depois de lançar ou alterar uma compra) ou reabrir o app, refaz a conferência com o arquivo guardado.
+  // Último arquivo guardado no banco: vale para qualquer aparelho e para qualquer pessoa da família.
+  const ultimoArquivo = useQuery({ queryKey: ['conferencia-csv-ultimo'], queryFn: buscarUltimoArquivoConferencia })
+  useEffect(() => {
+    const u = ultimoArquivo.data
+    if (!u || u.id === arquivoId) return
+    autoRodou.current = false
+    setTexto(u.conteudo)
+    setNomeArq(u.nome_arquivo)
+    setImportadoEm(u.criado_em)
+    setArquivoId(u.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ultimoArquivo.data])
   const autoRodou = useRef(false)
   useEffect(() => {
     if (!autoRodou.current && texto && online && cad.contas.length > 0) {
@@ -140,6 +156,14 @@ export default function ConferenciaFatura() {
       setTexto(novo)
       setNomeArq(arquivo.name)
       setImportadoEm(new Date().toISOString())
+      // Guarda no banco para os outros aparelhos e pessoas verem o mesmo arquivo.
+      try {
+        const salvo = await salvarArquivoConferencia(arquivo.name, novo)
+        setArquivoId(salvo.id)
+        await qc.invalidateQueries({ queryKey: ['conferencia-csv-ultimo'] })
+      } catch (e) {
+        setErro(`Arquivo usado nesta tela, mas não foi guardado no banco: ${mensagemErro(e)}`)
+      }
     } catch (e) {
       setErro(mensagemErro(e))
     }
@@ -262,7 +286,7 @@ export default function ConferenciaFatura() {
   function criarLancamento(l: LancamentoFatura) {
     const mesApp = (fatura?.mesVencimento ?? fatura?.mesFatura) as string
     const sugestao = lancamentoParaSugestao(l, cartoesCadastrados, mesApp, dePara.data)
-    navigate('/', { state: { sugestao, retornar: '/conferencia-fatura' } })
+    navigate('/', { state: { sugestao, retornar: '/pendencias?aba=fatura' } })
   }
 
   async function limparHistorico() {
@@ -485,7 +509,7 @@ export default function ConferenciaFatura() {
                         <button
                           className="ml-2 underline"
                           disabled={!online}
-                          onClick={() => navigate(`/despesas/${apps[0].despesaId}`, { state: { retornar: '/conferencia-fatura' } })}
+                          onClick={() => navigate(`/despesas/${apps[0].despesaId}`, { state: { retornar: '/pendencias?aba=fatura' } })}
                         >
                           abrir
                         </button>
@@ -543,7 +567,7 @@ export default function ConferenciaFatura() {
                         <button
                           className="btn-secundario py-1 text-xs"
                           disabled={ocupado || !online}
-                          onClick={() => navigate(`/despesas/${a.despesaId}`, { state: { retornar: '/conferencia-fatura' } })}
+                          onClick={() => navigate(`/despesas/${a.despesaId}`, { state: { retornar: '/pendencias?aba=fatura' } })}
                         >
                           Alterar lançamento
                         </button>

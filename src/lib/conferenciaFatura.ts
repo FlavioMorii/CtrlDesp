@@ -499,3 +499,31 @@ export async function desfazerVinculosDaDespesa(chaves: string[]): Promise<void>
   const { error } = await supabase.from('conferencias_vinculos').delete().in('chave_extrato', chaves)
   if (error) throw error
 }
+
+/** Arquivo de conferência guardado no banco (o mais recente vale). */
+export interface ArquivoConferencia {
+  id: string
+  nome_arquivo: string
+  conteudo: string
+  criado_em: string
+}
+
+export async function buscarUltimoArquivoConferencia(): Promise<ArquivoConferencia | null> {
+  const { data, error } = await supabase
+    .from('conferencias_csv')
+    .select('id, nome_arquivo, conteudo, criado_em')
+    .order('criado_em', { ascending: false })
+    .limit(1)
+  if (error) throw error
+  return (data?.[0] as ArquivoConferencia | undefined) ?? null
+}
+
+export async function salvarArquivoConferencia(nome: string, conteudo: string): Promise<{ id: string }> {
+  const { data, error } = await supabase
+    .from('conferencias_csv')
+    .insert({ nome_arquivo: nome || 'arquivo sem nome', conteudo })
+    .select('id')
+    .single()
+  if (error) throw error
+  return { id: (data as { id: string }).id }
+}

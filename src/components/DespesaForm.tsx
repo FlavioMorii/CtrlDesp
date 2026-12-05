@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { atualizarCadastros, useCadastros } from '../lib/cadastros'
 import { formatarBRL, parseBRL } from '../lib/dinheiro'
 import {
@@ -41,11 +41,13 @@ interface Props {
   podeDividirGrupos?: boolean
   /** Motivo que impede dividir ou usar vale nesta despesa (ex.: já tem recebimentos). Mostrado no lugar das opções. */
   bloqueioDivisao?: string | null
+  /** Ação ao lado do motivo (ex.: desfazer um vínculo de conferência). */
+  bloqueioAcao?: ReactNode
   /** Campos extras exibidos antes do botão de salvar (ex.: dados de uma recorrência). */
   extras?: React.ReactNode
 }
 
-export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, bloqueioDivisao, extras, onGuardarPendente }: Props) {
+export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntesDeSalvar, desabilitado, autoFoco, rodape, onAlterado, podeDividirGrupos, bloqueioDivisao, bloqueioAcao, extras, onGuardarPendente }: Props) {
   const cad = useCadastros()
   const [f, setF] = useState<FormDespesa>(inicial)
   const [erro, setErro] = useState<string | null>(null)
@@ -320,7 +322,10 @@ export default function DespesaForm({ inicial, textoSalvar, onSalvar, avisoAntes
       )}
 
       {podeDividirGrupos && bloqueioDivisao && !f.dividirGrupos && !f.vale && (
-        <p className="-mt-2 text-right text-xs text-slate-600">{bloqueioDivisao}</p>
+        <div className="-mt-2 flex flex-wrap items-center justify-end gap-2 text-right text-xs text-slate-600">
+          <span>{bloqueioDivisao}</span>
+          {bloqueioAcao}
+        </div>
       )}
 
       {podeDividirGrupos && !bloqueioDivisao && (

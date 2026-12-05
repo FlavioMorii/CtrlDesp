@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import Conferencia from './Conferencia'
+import ConferenciaFatura from './ConferenciaFatura'
 import DespesaForm from '../components/DespesaForm'
 import { useConfirmacao } from '../components/Confirmar'
 import { appInstalado, ehIOS } from '../lib/armazenamento'
@@ -18,6 +21,19 @@ export default function Pendencias() {
   const [editando, setEditando] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const { confirmar, dialogo } = useConfirmacao()
+  // Abas: fila de pendências (padrão), conferência de saldo e conferência de fatura.
+  const [params, setParams] = useSearchParams()
+  const abaParam = params.get('aba')
+  const aba = abaParam === 'saldo' || abaParam === 'fatura' ? abaParam : 'fila'
+  const abas = (
+    <div className="flex flex-wrap gap-2 text-sm">
+      {([['fila', 'Fila'], ['saldo', 'Conferência de saldo'], ['fatura', 'Conferência de fatura']] as const).map(([k, rotulo]) => (
+        <button key={k} type="button" onClick={() => setParams(k === 'fila' ? {} : { aba: k })} className={`chip ${aba === k ? 'chip-on' : 'chip-off'}`}>
+          {rotulo}
+        </button>
+      ))}
+    </div>
+  )
 
   const nome = (lista: { id: string; nome: string }[], id: string | null) => lista.find((x) => x.id === id)?.nome ?? ''
 
@@ -75,9 +91,19 @@ export default function Pendencias() {
     )
   }
 
+  if (aba !== 'fila') {
+    return (
+      <div className="space-y-3">
+        {abas}
+        {aba === 'saldo' ? <Conferencia /> : <ConferenciaFatura />}
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto max-w-xl space-y-3">
       {dialogo}
+      {abas}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Pendências</h2>
         <button className="btn-primario py-1 text-sm" disabled={!online || fila.length === 0} onClick={sincronizarAgora}>Sincronizar agora</button>

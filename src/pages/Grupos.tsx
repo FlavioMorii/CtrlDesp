@@ -134,7 +134,7 @@ export default function Grupos() {
                 </div>
                 {edSub?.grupoId === g.id && (
                   <form onSubmit={salvarSub} className="flex flex-wrap items-center gap-2">
-                    <input className="campo min-w-0 flex-1" autoFocus placeholder="Nome do subgrupo (ex.: Mercado)" aria-label="Nome do subgrupo" value={edSub.nome} onChange={(e) => setEdSub({ ...edSub, nome: e.target.value })} />
+                    <input className="campo w-full min-w-0 sm:w-auto sm:flex-1" autoFocus placeholder="Nome do subgrupo (ex.: Mercado)" aria-label="Nome do subgrupo" value={edSub.nome} onChange={(e) => setEdSub({ ...edSub, nome: e.target.value })} />
                     <button className="btn-primario py-2">{edSub.id ? 'Salvar' : 'Adicionar'}</button>
                     <button type="button" className="btn-secundario py-2" onClick={() => { setEdSub(null); setErro(null) }}>Cancelar</button>
                     {erro && <p className="w-full text-sm text-red-700">{erro}</p>}

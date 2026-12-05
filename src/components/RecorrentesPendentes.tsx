@@ -49,7 +49,8 @@ export default function RecorrentesPendentes({ mes, hoje, pendentes, resolvidos,
 
   const ajusteDo = (r: Recorrente) => ajustes.find((a) => a.recorrente_id === r.id && a.mes === mes)
   const valorInicial = (r: Recorrente) =>
-    valores[r.id] ?? (ajusteDo(r) ? centavosParaInput(ajusteDo(r)!.valor_centavos) : r.tipo === 'fixo' ? centavosParaInput(r.valor_centavos) : '')
+    // Começa com o ajuste do mês, se houver; senão, com o valor cadastrado (fixa ou variável). Muda-se mês a mês.
+    valores[r.id] ?? (ajusteDo(r) ? centavosParaInput(ajusteDo(r)!.valor_centavos) : centavosParaInput(r.valor_centavos))
 
   // Salva o valor deste mês, sem confirmar a despesa (ela só entra no total do mês ao ser paga).
   async function salvarValorDoMes(rec: Recorrente) {

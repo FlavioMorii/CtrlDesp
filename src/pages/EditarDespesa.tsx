@@ -148,16 +148,6 @@ export default function EditarDespesa() {
         </div>
       )}
 
-      {!motivoForte && vinculadas.length > 0 && (
-        <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-          <div>Esta despesa está vinculada à conferência de fatura. Para dividir por grupo ou usar vale, desfaça o vínculo.</div>
-          <button className="btn-secundario mt-2 py-1 text-sm" disabled={!online || desfazendoVinculo} onClick={desfazerVinculo}>
-            {desfazendoVinculo ? 'Desfazendo…' : 'Desfazer vínculo'}
-          </button>
-          {erroVinculo && <p className="mt-1 text-xs text-red-700">{erroVinculo}</p>}
-        </div>
-      )}
-
       <DespesaForm
         key={d.despesa.atualizado_em}
         inicial={inicial}
@@ -165,6 +155,14 @@ export default function EditarDespesa() {
         onSalvar={salvar}
         podeDividirGrupos
         bloqueioDivisao={bloqueioDivisao}
+        bloqueioAcao={!motivoForte && vinculadas.length > 0 ? (
+          <>
+            <button className="btn-secundario py-0.5 text-xs" disabled={!online || desfazendoVinculo} onClick={desfazerVinculo}>
+              {desfazendoVinculo ? 'Desfazendo…' : 'Desfazer vínculo'}
+            </button>
+            {erroVinculo && <span className="text-red-700">{erroVinculo}</span>}
+          </>
+        ) : null}
         avisoAntesDeSalvar={aviso}
         onAlterado={() => setSujo(true)}
         desabilitado={online ? null : 'Edição e exclusão exigem conexão com a internet.'}

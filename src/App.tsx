@@ -22,8 +22,6 @@ import Login from './pages/Login'
 import Mensagens from './pages/Mensagens'
 import Recorrentes from './pages/Recorrentes'
 import Eventos from './pages/Eventos'
-import Conferencia from './pages/Conferencia'
-import ConferenciaFatura from './pages/ConferenciaFatura'
 import NovaSenha from './pages/NovaSenha'
 import Pendencias from './pages/Pendencias'
 import Responsaveis from './pages/Responsaveis'
@@ -109,8 +107,8 @@ export default function App() {
         <Route path="mensagens" element={<Mensagens />} />
         <Route path="recorrentes" element={<Recorrentes />} />
         <Route path="eventos" element={<Eventos />} />
-        <Route path="conferencia" element={<Conferencia />} />
-        <Route path="conferencia-fatura" element={<ConferenciaFatura />} />
+        <Route path="conferencia" element={<Navigate to="/pendencias?aba=saldo" replace />} />
+        <Route path="conferencia-fatura" element={<Navigate to="/pendencias?aba=fatura" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
